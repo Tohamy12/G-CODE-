@@ -94,8 +94,8 @@ def _read_admin_code():
 
 ADMIN_CODE = "tohamy2005"   # كود الأدمن الموحد
 # أرقام استقبال الفلوس (بتظهر للطالب بعد ما يعمل طلب لتدريب مدفوع). غيّرهم لأرقامك.
-PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01XXXXXXXXX")
-PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01XXXXXXXXX")
+PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01124564120")
+PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01055204766")
 ADMIN_EMAIL = "admin@gcode.local"   # حساب الأدمن الداخلي (محجوز، مش بيتسجل بيه حد)
 ADMIN_MAX_ATTEMPTS = 5
 ADMIN_LOCK_SECONDS = 60
