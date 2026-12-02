@@ -1,6 +1,7 @@
 import functools
 import hashlib
 import html
+import contextlib
 import os
 import re
 import secrets
@@ -122,18 +123,23 @@ def _ensure_static_config():
     """الصور بتتحمّل أسرع من ملف static بدل ما تتبعت جوه الصفحة كل مرة. محتاج تشغّل التطبيق تاني مرة بعد أول إنشاء."""
     cfg = Path(__file__).with_name(".streamlit") / "config.toml"
     try:
+        text = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
         if not cfg.exists():
+            text = "[server]\nenableStaticServing = true\n"
+        if "[theme]" not in text:   # ثيم غامق ثابت، عشان الحقول ما تبقاش بيضا لو الويندوز/المتصفح على الوضع الفاتح
+            text = text.rstrip() + '\n\n[theme]\nbase = "dark"\n'
+        if not cfg.exists() or cfg.read_text(encoding="utf-8") != text:
             cfg.parent.mkdir(exist_ok=True)
-            cfg.write_text("[server]\nenableStaticServing = true\n", encoding="utf-8")
+            cfg.write_text(text, encoding="utf-8")
     except Exception:
         pass
 
 
 STATIC_SERVING = _static_serving_on()
-if not STATIC_SERVING:
-    _ensure_static_config()
+_ensure_static_config()
 VIDEO_TYPES = ["mp4", "webm", "ogg", "mov", "m4v"]
 IMAGE_TYPES = ["png", "jpg", "jpeg", "webp"]
+PDF_MAX_MB = 50   # أقصى حجم لملف PDF مرفق مع فيديو
 
 
 def md(markup):
@@ -346,6 +352,7 @@ def init_db():
             pass   # التحقق من تكرار الرقم بيتعمل في الكود برضه
         migrate(conn, "courses", {"cover_path": "TEXT", "mode": "TEXT DEFAULT 'Online'"})
         migrate(conn, "enrollments", {"receipt_path": "TEXT", "coupon_code": "TEXT", "paid_price": "REAL"})
+        migrate(conn, "videos", {"pdf_path": "TEXT", "pdf_name": "TEXT"})   # ملف PDF مرفق مع الفيديو
         for ddl in (
             "CREATE TABLE IF NOT EXISTS video_progress (id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, video_id INTEGER NOT NULL, watched INTEGER DEFAULT 0, updated_at TEXT, UNIQUE(student_id, video_id))",
             "CREATE TABLE IF NOT EXISTS favorites (id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, created_at TEXT, UNIQUE(student_id, course_id))",
@@ -910,8 +917,8 @@ def load_design():
     --btn-bg-hover: linear-gradient(110deg, #6D28D9, #8B5CF6);
     --btn-border: rgba(255, 255, 255, 0.14);
     --btn-border-hover: rgba(255, 255, 255, 0.30);
-    --btn-shadow: 0 6px 18px rgba(124, 58, 237, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-    --btn-shadow-hover: 0 10px 26px rgba(124, 58, 237, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    --btn-shadow: 0 0 0 0 transparent;   /* من غير شادو */
+    --btn-shadow-hover: 0 0 0 0 transparent;
 
     /* ===== SIDEBAR TOKENS ===== */
     --side-text: #B8AFCB;
@@ -1054,7 +1061,7 @@ section[data-testid="stSidebar"] * { color: var(--text); }
     background: linear-gradient(110deg, #6D28D9, #8B5CF6);
     border: none;
     transform: translateY(-2px);
-    box-shadow: 0 6px 20px rgba(139,92,246,0.3);
+    box-shadow: none;
     color: white;
 }
 
@@ -1135,6 +1142,7 @@ section[data-testid="stSidebar"] .stButton { animation: slideInLeft 0.5s ease bo
 /* الأزرار: لمعة عند الهوفر وضغطة */
 .stButton > button, .stFormSubmitButton > button { position: relative; overflow: hidden; }
 .stButton > button::after, .stFormSubmitButton > button::after {
+    display: none;
     content: ""; position: absolute; top: 0; left: -80%; width: 50%; height: 100%;
     background: linear-gradient(120deg, transparent, rgba(255,255,255,0.28), transparent);
     transform: skewX(-20deg);
@@ -1249,7 +1257,7 @@ span[data-baseweb="tag"] span, span[data-baseweb="tag"] svg { color: #E9D5FF !im
 /* الأزرار */
 .stButton > button, .stFormSubmitButton > button {
     min-height: 46px; border-radius: 12px;
-    box-shadow: 0 4px 14px rgba(124,58,237,0.28), inset 0 1px 0 rgba(255,255,255,0.18);
+    box-shadow: none;
 }
 .stButton > button:disabled, .stFormSubmitButton > button:disabled {
     opacity: 0.4; filter: saturate(0.5); cursor: not-allowed; box-shadow: none; transform: none;
@@ -1544,6 +1552,20 @@ def page_header(title, subtitle=""):
 
 def section_title(title):
     md(f'<div class="section-heading">{esc(title)}</div>')
+
+
+def section_header(title, target=None, key=None):
+    """عنوان قسم مع رابط 'See all' بيفتح صفحة تانية."""
+    if not target:
+        section_title(title)
+        return
+    c1, c2 = st.columns([5, 1])
+    with c1:
+        section_title(title)
+    with c2:
+        if st.button("See all", key=key, icon=":material/arrow_forward:"):
+            st.session_state.page = target
+            st.rerun()
 
 
 def metric_card(label, value):
@@ -2154,9 +2176,152 @@ section[data-testid="stSidebar"] [class*="st-key-nav_logout"] button p, section[
 """
 
 
+DARK_FIELDS_CSS = """
+<style>
+/* حقول الكتابة (الوضع الغامق): سطح واحد غامق، من غير إطار أبيض ولا شادو */
+.stApp div[data-baseweb="input"], .stApp div[data-baseweb="textarea"], .stApp div[data-baseweb="base-input"],
+.stApp div[data-baseweb="input"] > div, .stApp div[data-baseweb="textarea"] > div,
+.stApp div[data-testid="stTextInputRootElement"], .stApp div[data-testid="stNumberInputContainer"] {
+    background: #1B1628 !important; background-color: #1B1628 !important; box-shadow: none !important; }
+.stApp div[data-baseweb="input"], .stApp div[data-baseweb="textarea"] {
+    border: 1px solid rgba(196,181,253,0.18) !important; border-radius: 12px !important; overflow: hidden; }
+.stApp div[data-baseweb="input"] > div, .stApp div[data-baseweb="base-input"] { border: none !important; border-radius: 12px !important; }
+.stApp div[data-baseweb="input"] input, .stApp div[data-baseweb="textarea"] textarea {
+    background: transparent !important; background-color: transparent !important; box-shadow: none !important; border-radius: 0 !important; }
+.stApp div[data-baseweb="input"]:focus-within, .stApp div[data-baseweb="textarea"]:focus-within {
+    border-color: #A78BFA !important; box-shadow: 0 0 0 1px #A78BFA !important; }
+/* التابات: الغير مختارة تبان بلون فاتح مش باهت */
+.stApp .stTabs [data-baseweb="tab"] { color: #A69DB8 !important; }
+.stApp .stTabs [data-baseweb="tab"] p { color: inherit !important; }
+.stApp .stTabs [aria-selected="true"] { color: #FFFFFF !important; }
+</style>
+"""
+
+
+UI2_CSS = """
+<style>
+@keyframes heartBeat { 0% { transform: scale(0.3); } 45% { transform: scale(1.32); } 70% { transform: scale(0.92); } 100% { transform: scale(1); } }
+@keyframes heartRing { from { box-shadow: 0 0 0 0 rgba(255,45,111,0.55); } to { box-shadow: 0 0 0 14px rgba(255,45,111,0); } }
+
+/* ===== القلب على كروت البلاي ليست: دايرة زجاجية بقلب مرسوم، والمحفوظ أبيض بقلب متدرّج ===== */
+html body .stApp [class*="st-key-plcard_"] { position: relative; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] { position: absolute !important; top: 12px; right: 12px; width: 44px !important; z-index: 8; }
+html body .stApp [class*="st-key-plcard_"]:has([class*="st-key-fav_"]) [class*="_pl_"]::after { display: none !important; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button { width: 44px !important; min-width: 44px !important; height: 44px !important; min-height: 44px !important; padding: 0 !important; border-radius: 50% !important;
+    display: flex !important; align-items: center; justify-content: center; overflow: visible !important;
+    background: rgba(14,10,26,0.50) !important; backdrop-filter: blur(12px) saturate(1.3); -webkit-backdrop-filter: blur(12px) saturate(1.3);
+    border: 1px solid rgba(255,255,255,0.28) !important; box-shadow: none !important;
+    transition: transform 0.2s cubic-bezier(0.2, 0.9, 0.3, 1.3), background 0.2s ease, border-color 0.2s ease; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button > * { display: none !important; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button::before { display: none !important; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button::after { content: "" !important; display: block !important; position: static !important; inset: auto !important; left: auto !important; top: auto !important;
+    width: 22px !important; height: 22px !important; border-radius: 0 !important; opacity: 1 !important; transform: none !important; filter: none !important; animation: none !important;
+    background: #FFFFFF !important; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; transition: background 0.2s ease; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button:hover:not(:disabled) { transform: scale(1.08); background: rgba(14,10,26,0.72) !important; border-color: rgba(255,143,163,0.9) !important; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button:hover:not(:disabled)::after { background: #FF8FA3 !important; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button:active:not(:disabled) { transform: scale(0.92); }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"][class*="__on"] button, html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"][class*="__on"] button:hover:not(:disabled) { background: #FFFFFF !important; border-color: transparent !important; animation: heartRing 0.7s ease-out 1; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"][class*="__on"] button::after, html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"][class*="__on"] button:hover:not(:disabled)::after {
+    background: linear-gradient(145deg, #FF7A93, #FF2D6F 58%, #D6196B) !important; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat;
+    animation: heartBeat 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both !important; }
+
+/* ===== كارت الأوف لاين: كبسولة بقلب مرسوم ===== */
+html body .stApp [class*="st-key-fav_off_"] { width: auto !important; }
+html body .stApp [class*="st-key-fav_off_"] button { position: relative !important; width: auto !important; min-height: 42px !important; padding: 0 20px 0 44px !important; border-radius: 999px !important;
+    background: transparent !important; border: 1px solid rgba(255,45,111,0.42) !important; box-shadow: none !important; overflow: hidden; transition: background 0.2s ease, border-color 0.2s ease; }
+html body .stApp [class*="st-key-fav_off_"] button [data-testid="stIconMaterial"] { display: none !important; }
+html body .stApp [class*="st-key-fav_off_"] button::before { display: none !important; }
+html body .stApp [class*="st-key-fav_off_"] button::after { content: "" !important; display: block !important; position: absolute !important; left: 16px !important; top: 50% !important; right: auto !important;
+    width: 19px !important; height: 19px !important; margin-top: -9.5px !important; opacity: 1 !important; transform: none !important; filter: none !important; animation: none !important;
+    background: #FF4D7E !important; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='none' stroke='black' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat; }
+html body .stApp [class*="st-key-fav_off_"] button:hover:not(:disabled) { background: rgba(255,45,111,0.10) !important; border-color: rgba(255,45,111,0.8) !important; }
+html body .stApp [class*="st-key-fav_off_"][class*="__on"] button, html body .stApp [class*="st-key-fav_off_"][class*="__on"] button:hover:not(:disabled) { background: linear-gradient(135deg, #FF5C85, #D6196B) !important; border-color: transparent !important; }
+html body .stApp [class*="st-key-fav_off_"][class*="__on"] button p { color: #FFFFFF !important; }
+html body .stApp [class*="st-key-fav_off_"][class*="__on"] button::after { background: #FFFFFF !important; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat; animation: heartBeat 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both !important; }
+
+/* القلب من غير خلفية: قلب بس، بظل خفيف عشان يبان على أي صورة */
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button { background: transparent !important; border: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    filter: drop-shadow(0 1px 3px rgba(0,0,0,0.75)) drop-shadow(0 0 8px rgba(0,0,0,0.35)); }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button::after { width: 28px !important; height: 28px !important; }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button:hover:not(:disabled) { background: transparent !important; border: none !important; transform: scale(1.14); }
+html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"][class*="__on"] button, html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"][class*="__on"] button:hover:not(:disabled) { background: transparent !important; border: none !important; animation: none !important;
+    filter: drop-shadow(0 2px 6px rgba(255,45,111,0.45)) drop-shadow(0 1px 2px rgba(0,0,0,0.5)); }
+html body .stApp [class*="st-key-fav_off_"][class*="__on"] button, html body .stApp [class*="st-key-fav_off_"][class*="__on"] button:hover:not(:disabled) { background: transparent !important; border-color: rgba(255,45,111,0.7) !important; }
+html body .stApp [class*="st-key-fav_off_"][class*="__on"] button p { color: #FF4D7E !important; }
+html body .stApp [class*="st-key-fav_off_"][class*="__on"] button::after { background: linear-gradient(145deg, #FF7A93, #FF2D6F 58%, #D6196B) !important; }
+
+/* ===== هيرو الداشبورد ===== */
+.dh { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.5fr); gap: 20px; align-items: center; padding: 16px 22px; margin-bottom: 12px;
+    border-radius: 20px; border: 1px solid rgba(255,255,255,0.12); background: radial-gradient(120% 150% at 0% 0%, #6D28D9 0%, #4C1D95 46%, #2A1065 100%); }
+.dh::before, .dh::after { content: ""; position: absolute; border-radius: 50%; border: 1px solid rgba(255,255,255,0.13); pointer-events: none; }
+.dh::before { width: 300px; height: 300px; right: -90px; top: -150px; }
+.dh::after { width: 470px; height: 470px; right: -170px; top: -240px; border-color: rgba(255,255,255,0.07); }
+.dh-main, .dh-stats { position: relative; z-index: 1; min-width: 0; }
+.dh-date { display: inline-block; padding: 4px 11px; border-radius: 999px; background: rgba(255,255,255,0.12); color: #EDE9FE; font: 600 12px 'Inter', sans-serif; }
+.dh-title { margin: 10px 0 4px; font: 800 clamp(20px, 2.1vw, 26px)/1.15 'Sora', 'Inter', sans-serif; letter-spacing: -0.03em; color: #FFFFFF !important; }
+.dh-sub { margin: 0; max-width: 46ch; color: rgba(255,255,255,0.84) !important; font-size: 13px; line-height: 1.45; }
+.dh-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.dh-stat { min-width: 0; padding: 9px 12px; border-radius: 14px; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.14); backdrop-filter: blur(6px); }
+.dh-k { display: block; font-size: 11.5px; color: #DDD6FE; }
+.dh-v { display: block; margin-top: 3px; font: 800 18px/1.15 'Sora', 'Inter', sans-serif; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 900px) { .dh { grid-template-columns: 1fr; padding: 16px; } .dh-stats { grid-template-columns: 1fr 1fr; } }
+
+/* عناوين الأقسام */
+html body .stApp .section-heading { display: flex; align-items: center; gap: 11px; font-family: 'Sora', 'Inter', 'Cairo', sans-serif !important; font-size: 19px !important; font-weight: 700 !important; letter-spacing: -0.02em !important; }
+html body .stApp .section-heading::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(135deg, #8B5CF6, #E879F9); box-shadow: 0 0 0 4px rgba(139,92,246,0.18); }
+/* ===== صفحة التدريبات ===== */
+.tp-bar { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 2px 0 14px; font-size: 13.5px; opacity: 0.9; }
+.tp-bar b { margin-right: 7px; font: 800 18px 'Sora', 'Inter', sans-serif; }
+.tp-count { margin: 4px 0 12px; font-size: 13px; opacity: 0.7; }
+html body .stApp [class*="st-key-tfilters"] { padding: 14px 16px 2px; margin-bottom: 12px; border-radius: 18px; border: 1px solid rgba(139,92,246,0.18); background: rgba(139,92,246,0.05); }
+html body .stApp [class*="st-key-tcard_"] { position: relative; padding: 16px; margin-bottom: 6px; border-radius: 22px; border: 1px solid rgba(139,92,246,0.22);
+    background: linear-gradient(145deg, rgba(139,92,246,0.10), rgba(139,92,246,0.03)); transition: border-color 0.2s ease; }
+html body .stApp [class*="st-key-tcard_"]:hover { border-color: rgba(167,139,250,0.5); }
+html body .stApp [class*="st-key-tcard_"]:has(.tc-feat) { border-color: rgba(232,121,249,0.45); background: linear-gradient(145deg, rgba(139,92,246,0.22), rgba(217,70,239,0.08)); }
+.tc-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.tc-feat { font: 700 12.5px 'Inter', sans-serif; color: #D946EF; }
+.tc-match { font: 700 12.5px 'Inter', sans-serif; color: #22C55E; }
+.tc-title { margin: 2px 0 4px; font: 700 20px/1.25 'Sora', 'Inter', 'Cairo', sans-serif; letter-spacing: -0.02em; }
+.tc-by { margin-bottom: 14px; font-size: 13.5px; opacity: 0.72; }
+.tc-facts { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.tc-fact { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tc-fact span { font-size: 11.5px; opacity: 0.6; }
+.tc-fact b { font: 650 13.5px 'Inter', 'Cairo', sans-serif; }
+.tc-price { text-align: right; }
+.tc-price b { display: block; font: 800 26px/1.1 'Sora', 'Inter', sans-serif; letter-spacing: -0.02em; }
+.tc-price span { font-size: 12px; opacity: 0.6; }
+/* ===== صفحة الدرس والموارد ===== */
+.ls-meta { margin-top: 14px; font-size: 12.5px; opacity: 0.65; }
+.ls-title { margin: 4px 0 14px; font: 800 24px/1.25 'Sora', 'Inter', 'Cairo', sans-serif; letter-spacing: -0.02em; }
+.ls-next { margin-top: 10px; font-size: 13px; opacity: 0.8; }
+html body .stApp [class*="st-key-res_"] { padding: 14px 16px; margin-top: 6px; border-radius: 18px; border: 1px solid rgba(139,92,246,0.22); background: rgba(139,92,246,0.05); }
+.res-row { display: flex; align-items: center; gap: 14px; padding: 4px 0; }
+.res-ext { flex: none; width: 44px; height: 54px; box-sizing: border-box; border: 1.5px solid rgba(255,77,126,0.75); border-radius: 8px; display: flex; align-items: center; justify-content: center;
+    font: 800 12px 'Sora', 'Inter', sans-serif; color: #FF4D7E; }
+.res-info { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.res-info b { font: 650 14.5px 'Inter', 'Cairo', sans-serif; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.res-info span { font-size: 12.5px; opacity: 0.65; }
+.pdf-chip { margin-left: 8px; padding: 1px 6px; border: 1px solid rgba(255,77,126,0.55); border-radius: 6px; font: 700 10.5px 'Inter', sans-serif; color: #FF4D7E; vertical-align: middle; }
+
+/* رابط See all */
+html body .stApp [class*="st-key-seeall_"] { display: flex; justify-content: flex-end; }
+html body .stApp [class*="st-key-seeall_"] button { width: auto !important; min-height: 34px !important; padding: 0 6px !important; background: transparent !important; border: none !important; box-shadow: none !important; flex-direction: row-reverse; gap: 6px; }
+html body .stApp [class*="st-key-seeall_"] button p, html body .stApp [class*="st-key-seeall_"] button [data-testid="stIconMaterial"] { color: #A78BFA !important; font-weight: 600 !important; }
+html body .stApp [class*="st-key-seeall_"] button:hover:not(:disabled) p, html body .stApp [class*="st-key-seeall_"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { color: #E879F9 !important; }
+.tc-track { font: 700 12.5px 'Inter', sans-serif; color: #A78BFA; }
+
+.tc-reason { margin-top: 10px; font-size: 12.5px; opacity: 0.7; }
+@media (max-width: 900px) { .tc-price { text-align: left; } }
+</style>
+"""
+
+
 def apply_theme():
     if st.session_state.get("theme", "dark") == "light":
         md(LIGHT_CSS)
+    else:
+        md(DARK_FIELDS_CSS)
+    md(UI2_CSS)
 
 
 # =====================================================
@@ -2225,6 +2390,7 @@ def auth_screen():
                 else:
                     status = login_user(email, password)
                     if status == "ok":
+                        st.session_state["_auth_welcome"] = "login"
                         st.rerun()
                     elif status == "locked":
                         st.error(lock_message(login_lock_remaining(login_key(email))))
@@ -2279,6 +2445,7 @@ def auth_screen():
                         st.success("Account created. We sent a confirmation link to your email. "
                                    "Open it, then sign in.")
                     elif ok:
+                        st.session_state["_auth_welcome"] = "register"
                         st.rerun()
                     else:
                         st.error(message)
@@ -3481,49 +3648,62 @@ def training_form(form_key, training=None, provider_options=None):
     }
 
 
-def training_card(course, student, mine, prefix):
-    """كارت تدريب للطالب: صورة + تفاصيل + فتح صفحة التدريب + طلب التحاق."""
+def training_card(course, student, mine, prefix, featured=False):
+    """كارت تدريب للطالب: غلاف بيفتح الصفحة + قلب الحفظ + معلومات سريعة + طلب التحاق."""
     course_id = int(course["id"])
     left = seats_left(course)
     match = course.get("match")
     n_videos = int(course.get("videos") or 0)
+    sid = student["id"] if student else None
+    seats_text = "Unlimited" if left is None else ("Full" if left == 0 else f"{left} left")
+    start_text = course["start_date"] if course["start_date"] else "Date TBA"
+    by = provider_label(course)
+    if course["location"]:
+        by = f"{by}  \u2022  {course['location']}"
 
-    with st.container(border=True):
-        col0, col1, col2 = st.columns([1.5, 3.4, 1.1])
+    with st.container(key=f"tcard_{prefix}_{course_id}"):
+        col0, col1, col2 = st.columns([2.3, 2.9, 1.1], gap="medium")
         with col0:
-            show_image(course.get("cover_path"))
+            with st.container(key=f"plcard_tc{prefix}_{course_id}"):
+                if image_button(f"tc{prefix}_pl_{course_id}",
+                                f"{n_videos} video{'s' if n_videos != 1 else ''}",
+                                course.get("cover_path"), height=200,
+                                help="Open this training", fit="contain"):
+                    open_training(course_id)
+                if sid:
+                    fav_button(sid, course_id, f"fav_tc{prefix}_{course_id}")
         with col1:
-            st.markdown(f"### {course['title']}")
-            st.caption(f"{provider_label(course)}  •  "
-                       f"{n_videos} video{'s' if n_videos != 1 else ''}  •  "
-                       f"{course['location'] or 'To be announced'}")
-            seats_text = "Unlimited seats" if left is None else (
-                "Full" if left == 0 else f"{left} seats left")
-            start_text = ("Starts " + course["start_date"]) if course["start_date"] else "Date TBA"
+            top = f'<span class="tc-track">{esc(course["track"], "General")}</span>'
+            if featured:
+                top += '<span class="tc-feat">Best match for you</span>'
+            if match:
+                top += f'<span class="tc-match">{int(match)}% match</span>'
             md(f"""
-            <span class="tag">{esc(course['track'], 'General')}</span>
-            <span class="tag">{esc(course['level'], 'All Levels')}</span>
-            <span class="tag">{esc(course['duration'], 'Flexible')}</span>
-            <span class="tag">{esc(start_text)}</span>
-            <span class="tag">{esc(seats_text)}</span>
+            <div class="tc-body">
+            <div class="tc-top">{top}</div>
+            <div class="tc-title">{esc(course['title'])}</div>
+            <div class="tc-by">{esc(by)}</div>
+            <div class="tc-facts">
+            <div class="tc-fact"><span>Level</span><b>{esc(course['level'], 'All Levels')}</b></div>
+            <div class="tc-fact"><span>Duration</span><b>{esc(course['duration'], 'Flexible')}</b></div>
+            <div class="tc-fact"><span>Starts</span><b>{esc(start_text)}</b></div>
+            <div class="tc-fact"><span>Seats</span><b>{esc(seats_text)}</b></div>
+            </div>
+            </div>
             """)
         with col2:
-            match_html = ""
-            if match:
-                match_html = (f'<div style="font-size:11px;color:#86EFAC;margin-top:6px;">'
-                              f'{int(match)}% match</div>')
             md(f"""
-            <div style="text-align:center;background:rgba(139,92,246,0.15);padding:12px;border-radius:12px;">
-            <div style="font-size:20px;font-weight:800;color:#C4B5FD;">{esc(price_label(course['price']))}</div>
-            <div style="font-size:10px;color:#A69DB8;">PER STUDENT</div>
-            {match_html}
-            </div>
+            <div class="tc-price"><b>{esc(price_label(course['price']))}</b><span>per student</span></div>
             """)
 
         if course.get("reason"):
-            st.caption(course["reason"])
+            md(f'<div class="tc-reason">{esc(course["reason"])}</div>')
 
-        with st.expander("View Training Details"):
+        if sid and mine.get(course_id) == "Accepted" and n_videos:
+            _done = min(len(watched_set(sid, course_id)), n_videos)
+            progress_bar(_done / n_videos, text=f"{_done} of {n_videos} lessons")
+
+        with st.expander("About this training"):
             st.write(course["description"] or "No description available.")
 
         act1, act2 = st.columns(2)
@@ -3601,6 +3781,7 @@ def ensure_static_dirs():
     for sub in ("covers", "ads", "thumbs", "avatars", "gallery", "_stream"):
         (STATIC_DIR / sub).mkdir(parents=True, exist_ok=True)
     (PROTECTED_DIR / "videos").mkdir(parents=True, exist_ok=True)
+    (PROTECTED_DIR / "pdfs").mkdir(parents=True, exist_ok=True)
 
 
 def move_videos_out_of_static():
@@ -3654,7 +3835,7 @@ def media_path(rel):
     if not rel:
         return None
     # الفيديوهات (videos/...) في فولدر محمي برّه static، والباقي (صور) في static
-    base = PROTECTED_DIR if str(rel).replace("\\", "/").startswith("videos/") else STATIC_DIR
+    base = PROTECTED_DIR if str(rel).replace("\\", "/").startswith(("videos/", "pdfs/")) else STATIC_DIR
     path = (base / rel).resolve()
     try:
         path.relative_to(base.resolve())
@@ -3753,8 +3934,7 @@ def image_data_uri(rel):
     path = media_path(rel)
     if not path or not path.is_file():
         return None
-    if STATIC_SERVING:
-        return f"/app/static/{rel}?v={path.stat().st_mtime_ns}"
+    # الصور بتتبعت جوه الصفحة (base64) بدل رابط /app/static، لأن الرابط كان بيدي 404 وبيطلع الإعلان أسود
     cache = st.session_state.setdefault("_img_cache", {})
     key = (rel, path.stat().st_mtime_ns)
     if key not in cache:
@@ -3787,14 +3967,19 @@ def show_image(rel):
         md('<div class="thumb-ph"></div>')
 
 
-def image_button(key, label, rel, height=180, help=None, badge=None):
+def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"):
     """
     صورة كاملة هي نفسها بوتون: الضغط عليها بيرجع True من غير ما الصفحة تتحمّل من جديد.
     badge: شارة صغيرة فوق الصورة (Sponsored / Playlist)، وكلمة View بتظهر مع الماوس.
     """
     key = re.sub(r"[^a-zA-Z0-9_]", "_", key)
     uri = image_data_uri(rel) if rel else None
-    layers = "linear-gradient(to top, rgba(8,6,16,0.92) 0%, rgba(8,6,16,0.25) 48%, rgba(8,6,16,0.05) 100%)"
+    contain = fit == "contain"
+    layers = ("linear-gradient(to top, rgba(8,6,16,0.72) 0%, rgba(8,6,16,0) 32%)" if contain else
+              "linear-gradient(to top, rgba(8,6,16,0.92) 0%, rgba(8,6,16,0.25) 48%, rgba(8,6,16,0.05) 100%)")
+    size = "100% 100%, contain" if contain else "cover"
+    hsize = size if contain else "112%"
+    extra = "background-color: #0B0814 !important;" if contain else ""
     layers += f', url("{uri}")' if uri else ", linear-gradient(135deg, #4C1D95, #7C3AED)"
     sel = f".stApp .st-key-{key} button"
     base = ", ".join(sel + s for s in ("", ":focus", ":active"))
@@ -3811,8 +3996,8 @@ def image_button(key, label, rel, height=180, help=None, badge=None):
     """
     md(f"""
     <style>
-    {base} {{ {paint} background-size: cover !important; }}
-    {sel}:hover:not(:disabled) {{ {paint} background-size: 112% !important; transform: none; border-color: rgba(167,139,250,0.6); box-shadow: 0 18px 40px rgba(0,0,0,0.55); }}
+    {base} {{ {paint} background-size: {size} !important; {extra} }}
+    {sel}:hover:not(:disabled) {{ {paint} background-size: {hsize} !important; transform: none; border-color: rgba(167,139,250,0.6); box-shadow: 0 18px 40px rgba(0,0,0,0.55); }}
     {sel} {{ height: {height}px; min-height: {height}px; padding: 16px 18px !important; border-radius: 20px; border: 1px solid rgba(196,181,253,0.18); box-shadow: 0 10px 28px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.05); display: flex; align-items: flex-end; justify-content: flex-start; transition: background-size 1s ease, border-color 0.3s ease, box-shadow 0.35s ease; }}
     {sel} p {{ font-size: 16px !important; font-weight: 700 !important; text-align: left !important; text-shadow: 0 2px 10px rgba(0,0,0,0.7); }}
     {sel} {{ justify-content: flex-start !important; text-align: left !important; }}
@@ -3909,14 +4094,14 @@ def list_videos(training_id):
 
 
 def add_video(training_id, title, description, file_path=None, video_url=None,
-              thumb_path=None):
+              thumb_path=None, pdf_path=None, pdf_name=None):
     pos = (one("SELECT COALESCE(MAX(position), 0) AS m FROM videos WHERE course_id=?",
                (training_id,))["m"] or 0) + 1
     new_id = write(
         """INSERT INTO videos (course_id, title, description, file_path, video_url,
-           thumb_path, position, created_at) VALUES (?,?,?,?,?,?,?,?)""",
+           thumb_path, position, created_at, pdf_path, pdf_name) VALUES (?,?,?,?,?,?,?,?,?,?)""",
         (training_id, title, description, file_path, video_url, thumb_path, pos,
-         datetime.now().isoformat()),
+         datetime.now().isoformat(), pdf_path, pdf_name),
     )
     course = one("SELECT title FROM courses WHERE id=?", (training_id,))
     for r in read("""SELECT students.user_id AS uid FROM enrollments
@@ -3929,11 +4114,75 @@ def add_video(training_id, title, description, file_path=None, video_url=None,
     return new_id
 
 
+def pdf_of(video):
+    """(مسار الـ PDF, اسمه) لو الفيديو ليه ملف مرفق، وإلا (None, None)."""
+    try:
+        rel, name = video["pdf_path"], video["pdf_name"]
+    except Exception:
+        return None, None
+    if not (isinstance(rel, str) and rel.strip()):
+        return None, None
+    return rel, (name if isinstance(name, str) and name.strip() else "handout.pdf")
+
+
+def validate_pdf(uploaded):
+    """بيرجع رسالة خطأ لو الملف مش PDF سليم أو أكبر من الحد، وإلا None."""
+    if not str(uploaded.name).lower().endswith(".pdf"):
+        return "Only PDF files are allowed."
+    data = uploaded.getbuffer()
+    if len(data) > PDF_MAX_MB * 1024 * 1024:
+        return f"The PDF is bigger than {PDF_MAX_MB} MB."
+    if bytes(data[:5]) != b"%PDF-":
+        return "That file is not a valid PDF."
+    return None
+
+
+def save_pdf_file(uploaded):
+    """بيحفظ الـ PDF في فولدر محمي برّه static (من غير رابط عام). بيرجع (المسار, الاسم الأصلي)."""
+    ensure_static_dirs()
+    rel = f"pdfs/{uuid.uuid4().hex}.pdf"
+    with open(PROTECTED_DIR / rel, "wb") as f:
+        f.write(uploaded.getbuffer())
+    return rel, Path(uploaded.name).name
+
+
+def pdf_size_text(rel):
+    path = media_path(rel)
+    if not path or not path.is_file():
+        return ""
+    size = path.stat().st_size
+    return f"{size / 1024:.0f} KB" if size < 1024 * 1024 else f"{size / 1024 / 1024:.1f} MB"
+
+
+def set_video_pdf(video_id, rel, name):
+    row = one("SELECT course_id, title, pdf_path FROM videos WHERE id=?", (video_id,))
+    if not row:
+        delete_media(rel)
+        return
+    write("UPDATE videos SET pdf_path=?, pdf_name=? WHERE id=?", (rel, name, video_id))
+    if row["pdf_path"]:
+        delete_media(row["pdf_path"])
+    for r in read("""SELECT students.user_id AS uid FROM enrollments
+                     JOIN students ON students.id = enrollments.student_id
+                     WHERE enrollments.course_id=? AND enrollments.status='Accepted'""",
+                  (int(row["course_id"]),)).itertuples():
+        if r.uid:
+            notify(int(r.uid), f"New PDF in the lesson: {row['title']}", int(row["course_id"]), video_id)
+
+
+def remove_video_pdf(video_id):
+    row = one("SELECT pdf_path FROM videos WHERE id=?", (video_id,))
+    if row and row["pdf_path"]:
+        delete_media(row["pdf_path"])
+    write("UPDATE videos SET pdf_path=NULL, pdf_name=NULL WHERE id=?", (video_id,))
+
+
 def delete_video(video_id):
-    row = one("SELECT file_path, thumb_path FROM videos WHERE id=?", (video_id,))
+    row = one("SELECT file_path, thumb_path, pdf_path FROM videos WHERE id=?", (video_id,))
     if row:
         delete_media(row["file_path"])
         delete_media(row["thumb_path"])
+        delete_media(row["pdf_path"])
         write("DELETE FROM videos WHERE id=?", (video_id,))
 
 
@@ -4009,11 +4258,20 @@ def video_upload_ui(training_id, prefix, expanded, doctor_id=None, admin=False):
             thumb = st.file_uploader("Video thumbnail", type=IMAGE_TYPES,
                                      key=f"{prefix}_thumb_{key}",
                                      help="This image shows on the video outside the playlist (dashboard, lists). Every video should have one.")
+            pdf = None
+            if admin:
+                pdf = st.file_uploader("PDF handout (optional)", type=["pdf"], key=f"{prefix}_pdf_{key}",
+                                       help="Students who can watch this video can read or download this file.")
             submitted = st.form_submit_button("Add Video", use_container_width=True)
 
         if not submitted:
             return
         link = (link or "").strip()
+        if pdf:
+            pdf_error = validate_pdf(pdf)
+            if pdf_error:
+                st.error(pdf_error)
+                return
         if not title.strip():
             st.error("Video title is required.")
             return
@@ -4055,8 +4313,11 @@ def video_upload_ui(training_id, prefix, expanded, doctor_id=None, admin=False):
                 "start_date": "", "price": float(n_price), "seats": 0,
                 "status": "Active", "mode": "Online", "cover_rel": cover_rel,
             })
+        pdf_path = pdf_name = None
+        if pdf:
+            pdf_path, pdf_name = save_pdf_file(pdf)
         add_video(tid, title.strip(), description.strip(), file_path,
-                  None if file_path else link, thumb_path)
+                  None if file_path else link, thumb_path, pdf_path, pdf_name)
         st.session_state.selected_training_id = tid
         flash("Video added to the new playlist." if target == NEW else "Video added to the playlist.")
         st.rerun()
@@ -4080,7 +4341,9 @@ def video_manager(training_id, prefix="vm", doctor_id=None, admin=False):
             with c2:
                 kind = "Link" if v["video_url"] else "Uploaded file"
                 st.markdown(f"**{i + 1}. {v['title']}**")
-                st.caption(f"{kind}" + (f"  •  {ob_excerpt(v['description'], 90)}" if v["description"] else ""))
+                _has_pdf = bool(pdf_of(v)[0])
+                st.caption(f"{kind}" + ("  \u2022  PDF attached" if _has_pdf else "")
+                           + (f"  \u2022  {ob_excerpt(v['description'], 90)}" if v["description"] else ""))
 
             b1, b2, b3, b4 = st.columns(4)
             if b1.button("Watch", key=f"{prefix}_watch_{vid}", use_container_width=True):
@@ -4103,6 +4366,28 @@ def video_manager(training_id, prefix="vm", doctor_id=None, admin=False):
             elif b4.button("Delete", key=f"{prefix}_del_{vid}", use_container_width=True):
                 st.session_state.confirm_delete_video = vid
                 st.rerun()
+
+            if admin:
+                _p_rel, _p_name = pdf_of(v)
+                with st.expander("PDF handout" + (" (attached)" if _p_rel else "")):
+                    if _p_rel:
+                        st.caption(f"{_p_name}  \u2022  {pdf_size_text(_p_rel)}")
+                    new_pdf = st.file_uploader("Replace the PDF" if _p_rel else "Attach a PDF to this video",
+                                               type=["pdf"], key=f"{prefix}_npdf_{vid}")
+                    p1, p2 = st.columns(2)
+                    if new_pdf and p1.button("Save PDF", key=f"{prefix}_npdfs_{vid}", use_container_width=True):
+                        err = validate_pdf(new_pdf)
+                        if err:
+                            st.error(err)
+                        else:
+                            rel, name = save_pdf_file(new_pdf)
+                            set_video_pdf(vid, rel, name)
+                            flash("PDF attached to the video.")
+                            st.rerun()
+                    if _p_rel and p2.button("Remove PDF", key=f"{prefix}_rmpdf_{vid}", use_container_width=True):
+                        remove_video_pdf(vid)
+                        flash("PDF removed.")
+                        st.rerun()
 
             with st.expander("Change thumbnail"):
                 new_thumb = st.file_uploader("New thumbnail", type=IMAGE_TYPES,
@@ -4312,30 +4597,44 @@ def student_trainings_screen():
     student = get_student(user["id"])
 
     page_header("Trainings", "Trainings picked for your track and interests, plus everything else.")
+    mine = student_enrollment_map(student["id"]) if student else {}
+    recs = recommend_trainings(student) if student else list_trainings().head(0)
+    approved = sum(1 for v in mine.values() if v == "Accepted")
+    md(f"""
+    <div class="tp-bar">
+    <span><b>{len(recs)}</b>picked for you</span>
+    <span><b>{len(mine)}</b>requested</span>
+    <span><b>{approved}</b>approved</span>
+    </div>
+    """)
     inner_ad_slot("trn_top", 130)
     spacer(6)
 
-    mine = student_enrollment_map(student["id"]) if student else {}
     tab_for_you, tab_all = st.tabs(["For You", "Browse All"])
 
     with tab_for_you:
-        recs = recommend_trainings(student) if student else list_trainings().head(0)
         if recs.empty:
             empty_state("No matching trainings yet",
                         "Nothing matches your track and interests right now. "
                         "Try the Browse All tab.")
         else:
-            for _, course in recs.iterrows():
-                training_card(course, student, mine, "fy")
+            for i, (_, course) in enumerate(recs.iterrows()):
+                training_card(course, student, mine, "fy", featured=(i == 0))
 
     with tab_all:
-        c1, c2, c3 = st.columns([2, 1, 1])
-        search = c1.text_input("Search", placeholder="Search by training or doctor...")
-        track_filter = c2.selectbox("Track", ["All Tracks"] + get_tracks())
-        sort = c3.selectbox("Sort by", ["Newest", "Lowest price", "Highest price",
-                                        "Earliest start"])
+        all_online = list_trainings(mode="Online")
+        levels = (sorted({str(x) for x in all_online["level"].dropna() if str(x).strip()})
+                  if not all_online.empty else [])
+        with st.container(key="tfilters"):
+            c1, c2, c3, c4 = st.columns([2, 1, 1, 1])
+            search = c1.text_input("Search", placeholder="Search by training or doctor...")
+            track_filter = c2.selectbox("Track", ["All Tracks"] + get_tracks())
+            level_filter = c3.selectbox("Level", ["All Levels"] + levels)
+            sort = c4.selectbox("Sort by", ["Newest", "Lowest price", "Highest price",
+                                            "Earliest start"])
+            free_only = st.toggle("Free only", key="trn_free_only")
 
-        trainings = list_trainings(mode="Online")
+        trainings = all_online
         if not trainings.empty:
             if search.strip():
                 mask = (
@@ -4345,9 +4644,16 @@ def student_trainings_screen():
                 trainings = trainings[mask]
             if track_filter != "All Tracks":
                 trainings = trainings[trainings["track"] == track_filter]
+            if level_filter != "All Levels":
+                trainings = trainings[trainings["level"] == level_filter]
+            if not trainings.empty:
+                trainings = trainings.copy()
+                trainings["_price"] = pd.to_numeric(trainings["price"], errors="coerce").fillna(0)
+                if free_only:
+                    trainings = trainings[trainings["_price"] <= 0]
 
         if trainings.empty:
-            empty_state("No Trainings Found", "Try another track or check again later.")
+            empty_state("No Trainings Found", "Try another track, level or filter, or check again later.")
         else:
             trainings = trainings.copy()
             trainings["_price"] = pd.to_numeric(trainings["price"], errors="coerce").fillna(0)
@@ -4358,6 +4664,7 @@ def student_trainings_screen():
                 trainings = trainings.sort_values("_price", ascending=False)
             elif sort == "Earliest start":
                 trainings = trainings.sort_values("_start")
+            md(f'<div class="tp-count">{len(trainings)} {"training" if len(trainings) == 1 else "trainings"}</div>')
             for _, course in trainings.iterrows():
                 training_card(course, student, mine, "all")
 
@@ -5653,19 +5960,67 @@ def playlist_card(course, prefix, mine=None):
     """كارت بلاي ليست: الصورة الأول (هي نفسها بوتون)، وتحتها المعلومات وحالة الوصول والتقدم والحفظ."""
     tid = int(course["id"])
     n = int(course.get("videos") or 0)
-    if image_button(f"{prefix}_pl_{tid}", course["title"], course.get("cover_path"),
-                    height=170, help="Open this playlist"):
-        open_training(tid)
-    badge = access_badge(mine.get(tid)) if mine is not None else ""
-    rl = rating_label(course)
-    md(f'<div class="pl-meta">{esc(provider_label(course))} • {n} video{"s" if n != 1 else ""} • '
-       f'{esc(price_label(course["price"]))}{(" • " + esc(rl)) if rl else ""} &nbsp;{badge}</div>')
-    sid = my_student_id()
-    if sid:
-        if mine is not None and mine.get(tid) == "Accepted" and n:
-            done = min(len(watched_set(sid, tid)), n)
-            progress_bar(done / n, text=f"{done} of {n} lessons")
-        fav_button(sid, tid, f"fav_{prefix}_{tid}")
+    with st.container(key=f"plcard_{prefix}_{tid}"):
+        if image_button(f"{prefix}_pl_{tid}", course["title"], course.get("cover_path"),
+                        height=170, help="Open this playlist"):
+            open_training(tid)
+        badge = access_badge(mine.get(tid)) if mine is not None else ""
+        rl = rating_label(course)
+        md(f'<div class="pl-meta">{esc(provider_label(course))} • {n} video{"s" if n != 1 else ""} • '
+           f'{esc(price_label(course["price"]))}{(" • " + esc(rl)) if rl else ""} &nbsp;{badge}</div>')
+        sid = my_student_id()
+        if sid:
+            if mine is not None and mine.get(tid) == "Accepted" and n:
+                done = min(len(watched_set(sid, tid)), n)
+                progress_bar(done / n, text=f"{done} of {n} lessons")
+            fav_button(sid, tid, f"fav_{prefix}_{tid}")
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _pdf_bytes(path_str, mtime):
+    return Path(path_str).read_bytes()
+
+
+def lesson_resources(video):
+    """تبويب Resources: ملف الـ PDF المرفق مع الدرس (تحميل وقراءة جوه الصفحة)."""
+    rel, name = pdf_of(video)
+    vid = int(video["id"])
+    path = media_path(rel) if rel else None
+    if not path or not path.is_file():
+        st.caption("No files for this lesson yet." if not rel else "The PDF file is missing.")
+        return
+    safe = re.sub(r"[^\w .\-]", "_", name) or "handout.pdf"
+    data = _pdf_bytes(str(path), path.stat().st_mtime_ns)
+    with st.container(key=f"res_{vid}"):
+        c1, c2 = st.columns([3, 1.2], gap="medium")
+        with c1:
+            md(f"""
+            <div class="res-row">
+            <div class="res-ext">PDF</div>
+            <div class="res-info"><b>{esc(name)}</b><span>{esc(pdf_size_text(rel))}  \u2022  Lesson handout</span></div>
+            </div>
+            """)
+        with c2:
+            st.download_button("Download PDF", data, file_name=safe, mime="application/pdf",
+                               key=f"pdfdl_{vid}", use_container_width=True)
+        if st.toggle("Read it here", key=f"pdfview_{vid}"):
+            shown = False
+            if hasattr(st, "pdf"):
+                try:
+                    st.pdf(data, height=640)
+                    shown = True
+                except Exception:
+                    shown = False
+            if not shown and len(data) <= 15 * 1024 * 1024:
+                import base64
+                import streamlit.components.v1 as components
+                b64 = base64.b64encode(data).decode()
+                components.html(
+                    f'<iframe src="data:application/pdf;base64,{b64}" style="width:100%;height:640px;border:0;border-radius:12px;"></iframe>',
+                    height=650)
+                shown = True
+            if not shown:
+                st.info("This PDF is too large to show here. Use Download PDF.")
 
 
 def playlist_row(video, training, current_id, locked, watched=frozenset()):
@@ -5677,7 +6032,8 @@ def playlist_row(video, training, current_id, locked, watched=frozenset()):
         with c1:
             show_image(thumb)
         with c2:
-            md(f'<div class="pl-title">{esc(video["title"])}</div>')
+            _chip = '<span class="pdf-chip">PDF</span>' if pdf_of(video)[0] else ""
+            md(f'<div class="pl-title">{esc(video["title"])}{_chip}</div>')
             if vid in watched and not locked:
                 md('<span class="status-open">Watched</span>')
             if locked:
@@ -5747,15 +6103,21 @@ def favorite_ids(student_id):
 def toggle_favorite(student_id, course_id):
     if one("SELECT id FROM favorites WHERE student_id=? AND course_id=?", (student_id, course_id)):
         write("DELETE FROM favorites WHERE student_id=? AND course_id=?", (student_id, course_id))
+        msg, icon = "Removed from Saved.", "\U0001F494"
     else:
         write("INSERT OR IGNORE INTO favorites (student_id, course_id, created_at) VALUES (?,?,?)",
               (student_id, course_id, datetime.now().isoformat()))
+        msg, icon = "Saved. You will find it under Saved in the menu.", "\u2764\ufe0f"
+    if hasattr(st, "toast"):
+        st.toast(msg, icon=icon)
 
 
 def fav_button(sid, tid, key):
+    """زرار القلب: على كروت البلاي ليست دايرة فوق الغلاف، وعلى كارت الأوف لاين كبسولة. المفتاح بيتغير مع الحالة (__on) عشان الـ CSS يلوّنه."""
     fav = tid in favorite_ids(sid)
-    st.button("Saved" if fav else "Save", key=key,
+    st.button("Saved" if fav else "Save", key=f"{key}{'__on' if fav else ''}",
               icon=":material/favorite:" if fav else ":material/favorite_border:",
+              help="Remove from Saved" if fav else "Save for later",
               on_click=toggle_favorite, args=(sid, tid), use_container_width=True)
 
 
@@ -5970,6 +6332,41 @@ def training_page():
                  provider_label(training), chips)
     spacer(14)
 
+    _about_done = False
+
+    def _about_block():
+        spacer(8)
+        if training["doctor_id"] and training.get("provider"):
+            doc_row = one("SELECT * FROM doctors WHERE id=?", (int(training["doctor_id"]),))
+            md(f"""
+            <div class="doc-row">
+            <div class="ob-avatar" style="width:46px;height:46px;font-size:16px;">{esc(initials_of(training["provider"]))}</div>
+            <div>
+            <div style="color:white;font-weight:700;">{esc(provider_label(training))}</div>
+            <div style="color:#A69DB8;font-size:12px;">{esc(doc_row["institution"] if doc_row else "", "")}</div>
+            </div>
+            </div>
+            """)
+            if st.button("View all playlists by this doctor", key="tp_channel"):
+                open_channel(training["doctor_id"])
+
+        seats_left_n = seats_left(training)
+        seats_text = "Unlimited seats" if seats_left_n is None else (
+            "Full" if seats_left_n == 0 else f"{seats_left_n} seats left")
+        start_text = ("Starts " + training["start_date"]) if training["start_date"] else "Date TBA"
+        md(f"""
+        <div class="glass-card" style="margin-top:14px;">
+        <div style="color:white;font-weight:700;margin-bottom:10px;">About this playlist</div>
+        <span class="tag" style="margin-left:0;">{esc(training['duration'], 'Flexible')}</span>
+        <span class="tag">{esc(training['location'], 'Location TBA')}</span>
+        <span class="tag">{esc(start_text)}</span>
+        <span class="tag">{esc(seats_text)}</span>
+        <p style="color:#D9D2EA;font-size:14px;line-height:1.8;margin-top:14px;">{esc(training['description'], 'No description available.')}</p>
+        </div>
+        """)
+
+        reviews_block(tid)
+
     main, side = st.columns([2.2, 1], gap="large")
 
     with main:
@@ -5982,30 +6379,47 @@ def training_page():
                         watched = watched_set(student["id"], tid)
                     progress_header(student, tid, ids, watched, training)
                 play_video(current)
-                st.markdown(f"## {current['title']}")
-                if current["description"]:
-                    st.write(current["description"])
                 idx = ids.index(current_id)
+                md(f"""
+                <div class="ls-meta">Lesson {idx + 1} of {n}</div>
+                <div class="ls-title">{esc(current["title"])}</div>
+                """)
+                a1, a2, a3 = st.columns([2, 1, 1])
                 if student:
                     _done = current_id in watched
-                    st.button("Watched (tap to undo)" if _done else "Mark as watched", key="tp_watch",
+                    a1.button("Watched (tap to undo)" if _done else "Mark as watched", key="tp_watch",
                               icon=":material/check_circle:", on_click=mark_watched,
-                              args=(student["id"], tid, current_id, not _done))
-                n1, n2, n3 = st.columns([1, 1, 3])
-                if n1.button("Previous", key="tp_prev", disabled=idx == 0,
+                              args=(student["id"], tid, current_id, not _done), use_container_width=True)
+                if a2.button("Previous", key="tp_prev", disabled=idx == 0,
                              use_container_width=True):
                     st.session_state.video_id = ids[idx - 1]
                     st.rerun()
-                if n2.button("Next", key="tp_next", disabled=idx == n - 1,
+                if a3.button("Next", key="tp_next", disabled=idx == n - 1,
                              use_container_width=True):
                     if student:
                         mark_watched(student["id"], tid, current_id, True)
                     st.session_state.video_id = ids[idx + 1]
                     st.rerun()
-                n3.caption(f"Lesson {idx + 1} of {n}")
-                video_notes_ui(current_id, tid, user, role)
-                if student:
-                    rating_ui(tid, student["id"])
+                if idx < n - 1:
+                    _nxt = videos[videos["id"] == ids[idx + 1]].iloc[0]
+                    md(f'<div class="ls-next">Up next: <b>{esc(_nxt["title"])}</b></div>')
+                _has_res = bool(pdf_of(current)[0])
+                t_over, t_res, t_notes, t_about = st.tabs(
+                    ["Overview", "Resources (1)" if _has_res else "Resources", "Notes", "About"])
+                with t_over:
+                    if current["description"]:
+                        st.write(current["description"])
+                    else:
+                        st.caption("No description for this lesson.")
+                with t_res:
+                    lesson_resources(current)
+                with t_notes:
+                    video_notes_ui(current_id, tid, user, role)
+                with t_about:
+                    _about_block()
+                    if student:
+                        rating_ui(tid, student["id"])
+                _about_done = True
             else:
                 empty_state("No videos yet",
                             "Videos for this playlist will appear here once they are uploaded.")
@@ -6038,37 +6452,8 @@ def training_page():
                 request_enrollment(tid, student["id"])
                 st.rerun()
 
-        spacer(8)
-        if training["doctor_id"] and training.get("provider"):
-            doc_row = one("SELECT * FROM doctors WHERE id=?", (int(training["doctor_id"]),))
-            md(f"""
-            <div class="doc-row">
-            <div class="ob-avatar" style="width:46px;height:46px;font-size:16px;">{esc(initials_of(training["provider"]))}</div>
-            <div>
-            <div style="color:white;font-weight:700;">{esc(provider_label(training))}</div>
-            <div style="color:#A69DB8;font-size:12px;">{esc(doc_row["institution"] if doc_row else "", "")}</div>
-            </div>
-            </div>
-            """)
-            if st.button("View all playlists by this doctor", key="tp_channel"):
-                open_channel(training["doctor_id"])
-
-        seats_left_n = seats_left(training)
-        seats_text = "Unlimited seats" if seats_left_n is None else (
-            "Full" if seats_left_n == 0 else f"{seats_left_n} seats left")
-        start_text = ("Starts " + training["start_date"]) if training["start_date"] else "Date TBA"
-        md(f"""
-        <div class="glass-card" style="margin-top:14px;">
-        <div style="color:white;font-weight:700;margin-bottom:10px;">About this playlist</div>
-        <span class="tag" style="margin-left:0;">{esc(training['duration'], 'Flexible')}</span>
-        <span class="tag">{esc(training['location'], 'Location TBA')}</span>
-        <span class="tag">{esc(start_text)}</span>
-        <span class="tag">{esc(seats_text)}</span>
-        <p style="color:#D9D2EA;font-size:14px;line-height:1.8;margin-top:14px;">{esc(training['description'], 'No description available.')}</p>
-        </div>
-        """)
-
-        reviews_block(tid)
+        if not _about_done:
+            _about_block()
         if is_owner:
             if st.button("Manage Videos", key="tp_manage", use_container_width=True):
                 open_page("Videos", selected_training_id=tid)
@@ -6223,6 +6608,34 @@ def inner_ad_slot(key, height=130, offset=0):
 STRIP_H = 240   # ارتفاع صف الإعلانات التلاتة اللي تحت الهيرو
 
 
+def dash_hero(user, student, stats, recs, cont):
+    """هيرو الداشبورد: التحية + الأرقام المهمة في مكان واحد (بدل البانر وصف الكروت)."""
+    now = datetime.now()
+    greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+    first = (str(user.get("name") or "").strip().split(" ") or [""])[0]
+    if cont:
+        sub = f'Pick up "{cont[0]["playlist"] or cont[0]["title"]}" where you stopped.'
+    elif stats["accepted"]:
+        sub = f'You have {stats["accepted"]} approved {"playlist" if stats["accepted"] == 1 else "playlists"} waiting for you.'
+    else:
+        sub = "Pick the right training and grow your skills."
+    md(f"""
+    <div class="dh fade-in">
+    <div class="dh-main">
+    <div class="dh-date">{esc(f"{now:%A}, {now.day} {now:%B}")}</div>
+    <div class="dh-title">{greet}, {esc(first)}</div>
+    <p class="dh-sub">{esc(sub)}</p>
+    </div>
+    <div class="dh-stats">
+    <div class="dh-stat"><span class="dh-k">Your track</span><b class="dh-v">{esc(student["track"] or "Not chosen")}</b></div>
+    <div class="dh-stat"><span class="dh-k">Matched for you</span><b class="dh-v">{len(recs)}</b></div>
+    <div class="dh-stat"><span class="dh-k">Approved playlists</span><b class="dh-v">{int(stats["accepted"])}</b></div>
+    <div class="dh-stat"><span class="dh-k">Pending requests</span><b class="dh-v">{int(stats["pending"])}</b></div>
+    </div>
+    </div>
+    """)
+
+
 def student_dashboard():
     """داشبورد الطالب: مساحات إعلانية (هيرو + جانبية + شريط) + بلاي ليستس مناسبة + الدكاترة."""
     user = current_user()
@@ -6243,7 +6656,8 @@ def student_dashboard():
     all_trainings = list_trainings(mode="Online")
     with_cover = [c for _, c in all_trainings.iterrows() if c["cover_path"]]
 
-    welcome_banner(user["name"], "Pick the right training and grow your skills.")
+    cont = continue_items(student["id"])
+    dash_hero(user, student, stats, recs, cont)
 
     # --- 6 أماكن إعلانات: هيرو + 2 جانبي، وتحتهم 3 في صف ---
     hero, side, strip = plan_dashboard_ads(ads, with_cover)
@@ -6271,20 +6685,8 @@ def student_dashboard():
             else:
                 slot_placeholder("Banner", STRIP_H)
 
-    spacer(14)
-    c1, c2, c3, c4 = st.columns(4)
-    with c1:
-        metric_card("Your Track", student["track"] or "Not chosen")
-    with c2:
-        metric_card("Matched Playlists", len(recs))
-    with c3:
-        metric_card("Pending Requests", stats["pending"])
-    with c4:
-        metric_card("Approved Playlists", stats["accepted"])
-
-    cont = continue_items(student["id"])
     if cont:
-        spacer(10)
+        spacer(14)
         section_title("Continue Watching")
         for col, it in zip(st.columns(3), cont):
             with col:
@@ -6297,10 +6699,10 @@ def student_dashboard():
     spacer(10)
     top = recs.head(6)
     if top.empty:
-        section_title("Latest Playlists")
+        section_header("Latest Playlists", "Trainings", "seeall_dash")
         top = all_trainings.head(6)
     else:
-        section_title("Playlists For You")
+        section_header("Playlists For You", "Trainings", "seeall_dash")
     if top.empty:
         empty_state("No playlists yet", "Playlists will appear here as soon as they are published.")
     else:
@@ -6499,6 +6901,161 @@ def side_progress(user):
     return "Approved playlists", ((row["a"] or 0) if row else 0), ((row["t"] or 0) if row else 0)
 
 
+SIDEBAR_VARS_DARK = """
+section[data-testid="stSidebar"] { --sb-ink: #B9AFD9; --sb-strong: #FFFFFF; --sb-dot: #150F24; --sb-dotline: rgba(196,181,253,0.22);
+    --sb-rail: rgba(167,139,250,0.20); --sb-line: rgba(196,181,253,0.14); --sb-hover: rgba(255,255,255,0.045); --sb-row: rgba(139,92,246,0.26);
+    --sb-halo: rgba(168,85,247,0.22); --sb-card: rgba(255,255,255,0.04); --sb-cardcore: #171127; --sb-track: rgba(255,255,255,0.09); }
+"""
+SIDEBAR_VARS_LIGHT = """
+section[data-testid="stSidebar"] { --sb-ink: #5B5278; --sb-strong: #1E1B2E; --sb-dot: #FFFFFF; --sb-dotline: rgba(109,40,217,0.28);
+    --sb-rail: rgba(109,40,217,0.18); --sb-line: rgba(109,40,217,0.14); --sb-hover: rgba(109,40,217,0.06); --sb-row: rgba(109,40,217,0.16);
+    --sb-halo: rgba(139,92,246,0.18); --sb-card: rgba(109,40,217,0.05); --sb-cardcore: #FFFFFF; --sb-track: rgba(109,40,217,0.12); }
+"""
+
+SIDEBAR_ICONS_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&display=swap');
+/*VARS*/
+@keyframes sbLand { from { box-shadow: 0 0 0 0 rgba(232,121,249,0.75), 0 0 16px rgba(217,70,239,0.38); } to { box-shadow: 0 0 0 14px rgba(232,121,249,0), 0 0 16px rgba(217,70,239,0.38); } }
+
+/* السايدبار = مسار مدار: خط رفيع بيعدّي ورا الأيقونات، والصفحة الحالية محطة منوّرة على المسار */
+html body [class*="st-key-side_panel"] { gap: 4px !important; }
+html body [class*="st-key-side_panel"] > div { animation: none !important; }
+
+/* الشعار والاسم */
+html body section[data-testid="stSidebar"] .side-brand { gap: 13px; padding: 8px 6px 18px; margin-bottom: 8px; border-bottom: 1px solid var(--sb-line); }
+html body section[data-testid="stSidebar"] .side-logo { width: 46px; height: 46px; border-radius: 15px; animation: none !important; box-shadow: 0 0 0 1px var(--sb-dotline) !important; }
+html body section[data-testid="stSidebar"] .side-logo::after { display: none !important; animation: none !important; }
+html body section[data-testid="stSidebar"] .side-brand-text b { font-family: 'Sora', 'Inter', 'Cairo', sans-serif; font-size: 21px; font-weight: 800; letter-spacing: -0.03em; color: var(--sb-strong) !important; }
+html body section[data-testid="stSidebar"] .side-brand-text span { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--sb-ink) !important; opacity: 0.85; }
+
+/* عناوين المجموعات */
+html body section[data-testid="stSidebar"] .side-group { font-family: 'Sora', 'Inter', 'Cairo', sans-serif; font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em; text-transform: none;
+    color: var(--sb-ink) !important; margin: 22px 8px 8px 8px; }
+html body section[data-testid="stSidebar"] .side-group::after { background: linear-gradient(90deg, var(--sb-line), transparent); }
+
+/* المسار */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"] { position: relative; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"]::before { content: ""; position: absolute; left: 20px; top: -2px; bottom: -2px; width: 2px;
+    border-radius: 2px; background: var(--sb-rail); pointer-events: none; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class]::before { background: linear-gradient(180deg, #8B5CF6, #E879F9); box-shadow: 0 0 10px rgba(217,70,239,0.5); }
+
+/* الصف */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button { min-height: 48px !important; padding: 0 12px 0 53px !important; gap: 0 !important; position: relative !important; border-radius: 14px !important; background: transparent !important;
+    border: none !important; box-shadow: none !important; justify-content: flex-start !important; overflow: visible !important; transform: none !important;
+    transition: background 0.2s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button:hover:not(:disabled) { background: var(--sb-hover) !important; transform: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button:focus-visible { outline: 2px solid #A78BFA !important; outline-offset: 2px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button > div { flex: 1; justify-content: flex-start !important; text-align: left !important; width: auto !important; min-width: 0; }
+
+/* الأيقونة: دايرة فاضية على المسار */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button [data-testid="stIconMaterial"] { width: 36px !important; height: 36px !important; flex: none; position: absolute !important; left: 3px !important; top: 50% !important; margin: -18px 0 0 0 !important; display: flex !important; align-items: center; justify-content: center;
+    box-sizing: border-box; border-radius: 50% !important; font-size: 19px !important; color: var(--sb-ink) !important; background: var(--sb-dot) !important;
+    border: 1px solid var(--sb-dotline) !important; box-shadow: none !important; transform: none !important;
+    font-variation-settings: 'FILL' 0, 'wght' 350, 'GRAD' 0, 'opsz' 24; transition: border-color 0.2s ease, color 0.2s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { border-color: #A78BFA !important; color: var(--sb-strong) !important; background: var(--sb-dot) !important; transform: none !important; }
+
+/* الاسم */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button p { font-family: 'Inter', 'Cairo', sans-serif !important; font-size: 14px !important; font-weight: 500 !important; letter-spacing: 0 !important;
+    color: var(--sb-ink) !important; text-align: left !important; padding: 0 !important; margin: 0 !important;
+    white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button:hover:not(:disabled) p { color: var(--sb-strong) !important; }
+
+/* الصفحة الحالية: محطة منوّرة + صف مضيء */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button:hover:not(:disabled), html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button:focus, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button:active {
+    background: linear-gradient(90deg, var(--sb-row), transparent 92%) !important; border: none !important; box-shadow: none !important; backdrop-filter: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button::before { display: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button p { color: var(--sb-strong) !important; font-weight: 650 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button [data-testid="stIconMaterial"], html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] {
+    background: linear-gradient(135deg, #7C3AED, #D946EF) !important; border-color: transparent !important; color: #FFFFFF !important;
+    font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
+    box-shadow: 0 0 0 4px var(--sb-halo), 0 0 16px rgba(217,70,239,0.38) !important; animation: sbLand 0.9s ease-out 1; }
+
+/* كارت التقدم: حلقة */
+html body section[data-testid="stSidebar"] .side-card { display: flex; align-items: center; gap: 14px; margin: 18px 2px 8px; padding: 14px; border-radius: 18px; background: var(--sb-card); border: 1px solid var(--sb-line); }
+html body section[data-testid="stSidebar"] .sc-ring { flex: none; position: relative; width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: conic-gradient(from 0deg, #8B5CF6, #E879F9 calc(var(--p) * 1%), var(--sb-track) 0); }
+html body section[data-testid="stSidebar"] .sc-ring::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: var(--sb-cardcore); }
+html body section[data-testid="stSidebar"] .sc-ring span { position: relative; font-family: 'Sora', 'Inter', sans-serif; font-size: 12px; font-weight: 700; color: var(--sb-strong) !important; }
+html body section[data-testid="stSidebar"] .sc-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+html body section[data-testid="stSidebar"] .sc-text b { font-family: 'Sora', 'Inter', sans-serif; font-size: 15px; font-weight: 700; color: var(--sb-strong) !important; }
+html body section[data-testid="stSidebar"] .sc-text span { font-size: 12px; line-height: 1.3; color: var(--sb-ink) !important; }
+
+/* أزرار الأدوات اللي تحت: هادية وبإطار رفيع */
+html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button { background: transparent !important; border: 1px solid var(--sb-line) !important; border-radius: 12px !important;
+    box-shadow: none !important; min-height: 42px !important; transform: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button:hover:not(:disabled) { background: var(--sb-hover) !important; border-color: #A78BFA !important; transform: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button [data-testid="stIconMaterial"] { color: var(--sb-ink) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { color: var(--sb-strong) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-tool_logout"] button:hover:not(:disabled) { background: rgba(248,113,113,0.14) !important; border-color: #F87171 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-tool_logout"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { color: #F87171 !important; }
+
+/* الوضع المصغّر: مسار في النص وأيقونات بس */
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button { padding: 0 !important; justify-content: center !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button p, html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button > div { font-size: 0 !important; line-height: 0 !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button [data-testid="stIconMaterial"] { left: 50% !important; margin: -18px 0 0 -18px !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"]::before { left: 50%; margin-left: -1px; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-card { display: none !important; }
+
+/* عدّاد الإشعارات والطلبات: فقاعة على يمين الصف بدل الرقم اللي كان بين قوسين */
+html body section[data-testid="stSidebar"] [class*="st-key-navb_"] { position: relative; gap: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-navb_"] > div:has(.nav-badge) { position: absolute !important; right: 12px; top: 50%; transform: translateY(-50%); width: auto !important; z-index: 4; pointer-events: none; }
+html body section[data-testid="stSidebar"] .nav-badge { display: inline-block; min-width: 22px; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 999px;
+    background: linear-gradient(135deg, #FB7185, #D946EF); color: #FFFFFF; font: 700 11.5px/22px 'Inter', sans-serif; text-align: center; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-navb_"] > div:has(.nav-badge) { right: 22px; top: 8px; transform: none; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .nav-badge { min-width: 10px; width: 10px; height: 10px; padding: 0; font-size: 0; line-height: 0; box-shadow: 0 0 0 2px var(--sb-dot); }
+
+/* كارت المستخدم */
+html body section[data-testid="stSidebar"] .side-me { display: flex; align-items: center; gap: 12px; margin: 14px 2px 8px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--sb-line); }
+html body section[data-testid="stSidebar"] .side-me-av { width: 38px; height: 38px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(135deg, #7C3AED, #D946EF); color: #FFFFFF; font: 800 15px 'Sora', 'Inter', sans-serif; }
+html body section[data-testid="stSidebar"] .side-me-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+html body section[data-testid="stSidebar"] .side-me-text b { font: 700 13.5px 'Inter', 'Cairo', sans-serif; color: var(--sb-strong) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html body section[data-testid="stSidebar"] .side-me-text span { font-size: 12px; color: var(--sb-ink) !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-me { justify-content: center; padding: 8px 0; border-color: transparent; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-me-text { display: none; }
+
+/* عدّاد Saved هادي (مش تنبيه) */
+html body section[data-testid="stSidebar"] .nav-badge.soft { background: transparent; border: 1px solid var(--sb-dotline); color: var(--sb-ink); line-height: 20px; }
+
+/* كارت Continue watching */
+html body section[data-testid="stSidebar"] .side-cont-h { font-family: 'Sora', 'Inter', 'Cairo', sans-serif; font-size: 12.5px; font-weight: 600; color: var(--sb-ink) !important; margin: 20px 8px 8px; }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button { position: relative !important; min-height: 60px !important; padding: 10px 14px 10px 62px !important; justify-content: flex-start !important;
+    border-radius: 16px !important; background: linear-gradient(135deg, rgba(124,58,237,0.34), rgba(217,70,239,0.18)) !important; border: 1px solid var(--sb-line) !important;
+    box-shadow: none !important; overflow: hidden !important; transform: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button:hover:not(:disabled) { border-color: #A78BFA !important; transform: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button [data-testid="stIconMaterial"] { position: absolute !important; left: 14px !important; top: 50% !important; margin: -18px 0 0 0 !important;
+    width: 36px !important; height: 36px !important; display: flex !important; align-items: center; justify-content: center; border-radius: 50% !important;
+    background: #FFFFFF !important; color: #7C3AED !important; font-size: 22px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button p { font: 650 13.5px/1.25 'Inter', 'Cairo', sans-serif !important; color: var(--sb-strong) !important; text-align: left !important;
+    margin: 0 !important; padding: 0 !important; display: -webkit-box !important; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal !important; }
+html body section[data-testid="stSidebar"] .side-cont-meta { display: flex; align-items: center; gap: 10px; margin: 8px 6px 0; }
+html body section[data-testid="stSidebar"] .side-cont-bar { flex: 1; height: 4px; border-radius: 4px; background: var(--sb-track); overflow: hidden; }
+html body section[data-testid="stSidebar"] .side-cont-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #8B5CF6, #E879F9); }
+html body section[data-testid="stSidebar"] .side-cont-meta span { font-size: 11.5px; color: var(--sb-ink) !important; white-space: nowrap; }
+
+/* من غير خلفيات للأيقونات والأرقام، والنص أقرب للأيقونة */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class]::before { left: 4px; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button { padding: 0 12px 0 46px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button [data-testid="stIconMaterial"] { width: 24px !important; height: 24px !important; left: 12px !important; margin: -12px 0 0 0 !important; background: transparent !important; border: none !important;
+    box-shadow: none !important; border-radius: 0 !important; font-size: 22px !important; animation: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { background: transparent !important; border: none !important; color: var(--sb-strong) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button [data-testid="stIconMaterial"], html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { background: transparent !important; border: none !important; box-shadow: none !important; color: #E879F9 !important; animation: none !important; }
+html body section[data-testid="stSidebar"] .nav-badge { background: none !important; border: none !important; padding: 0 !important; min-width: 0 !important; width: auto !important; height: auto !important; line-height: 1 !important;
+    box-shadow: none !important; color: #E879F9 !important; font: 700 13px 'Sora', 'Inter', sans-serif !important; }
+html body section[data-testid="stSidebar"] .nav-badge.soft { color: var(--sb-ink) !important; opacity: 0.8; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .nav-badge { font-size: 11px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button { padding-left: 50px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button [data-testid="stIconMaterial"] { background: transparent !important; color: #E879F9 !important; width: 24px !important; height: 24px !important; left: 14px !important; margin: -12px 0 0 0 !important; font-size: 26px !important; }
+html body section[data-testid="stSidebar"] .side-me-av { background: transparent !important; border: 1px solid var(--sb-dotline); color: var(--sb-strong); }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class][class]::before { left: 50% !important; margin-left: -1px; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class][class] button [data-testid="stIconMaterial"] { left: 50% !important; margin: -12px 0 0 -12px !important; }
+
+@media (prefers-reduced-motion: reduce) { html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button [data-testid="stIconMaterial"] { animation: none !important; } }
+</style>
+"""
+
+
 def app_nav(user):
     if st.session_state.get("sidebar_hidden"):
         return
@@ -6510,6 +7067,8 @@ def app_nav(user):
     if page not in menu and menu:
         page = menu[0]
 
+    _light = st.session_state.get("theme", "dark") == "light"
+    md(SIDEBAR_ICONS_CSS.replace("/*VARS*/", SIDEBAR_VARS_LIGHT if _light else SIDEBAR_VARS_DARK))
     mini = st.session_state.get("nav_mini", False)
     pending = 0
     pay_waiting = 0
@@ -6518,6 +7077,12 @@ def app_nav(user):
         pending = one("SELECT COUNT(*) AS c FROM enrollments WHERE status='Pending'")["c"] or 0
         pay_waiting = one("SELECT COUNT(*) AS c FROM enrollments WHERE status='Pending' AND receipt_path IS NOT NULL")["c"] or 0
     notif = unread_count(user["id"])
+    saved_n, _cont = 0, []
+    if role == "student":
+        _sid0 = my_student_id()
+        if _sid0:
+            saved_n = len(favorite_ids(_sid0))
+            _cont = continue_items(_sid0, limit=1) if not mini else []
 
     with st.sidebar:
         with st.container(key=f"side_panel{'__mini' if mini else ''}"):
@@ -6526,7 +7091,7 @@ def app_nav(user):
             md(f"""
             <div class="side-brand">
             <div class="side-logo">{_logo_html}</div>
-            <div class="side-brand-text"><b>G CODE</b><span>TRAINING PLATFORM</span></div>
+            <div class="side-brand-text"><b>G CODE</b><span>Training platform</span></div>
             </div>
             """)
             for group, items in visible_menu(user):
@@ -6535,18 +7100,44 @@ def app_nav(user):
                     badge_n = (pending if role == "admin" and item == "Requests"
                                else pay_waiting if item == "Payments"
                                else notif if item == "Notifications" else 0)
-                    label = f"{item}  ({badge_n})" if badge_n else item
-                    if st.button(label, key=f"nav_{side_slug(item)}{'__on' if item == page else ''}",
-                                 icon=f":material/{NAV_ICONS.get(item, 'circle')}:",
-                                 help=item, use_container_width=True):
-                        st.session_state.page = item
-                        st.rerun()
+                    soft_n = saved_n if item == "Saved" else 0
+                    show_n = badge_n or soft_n
+                    holder = (st.container(key=f"navb_{side_slug(item)}") if show_n
+                              else contextlib.nullcontext())
+                    with holder:
+                        if st.button(item, key=f"nav_{side_slug(item)}{'__on' if item == page else ''}",
+                                     icon=f":material/{NAV_ICONS.get(item, 'circle')}:",
+                                     help=f"{item} ({show_n})" if show_n else item,
+                                     use_container_width=True):
+                            st.session_state.page = item
+                            st.rerun()
+                        if show_n:
+                            md(f'<span class="nav-badge{"" if badge_n else " soft"}">{int(show_n) if int(show_n) < 100 else "99+"}</span>')
+            if role == "student" and not mini and _cont:
+                _it = _cont[0]
+                md('<div class="side-cont-h">Continue watching</div>')
+                with st.container(key="cont_side"):
+                    if st.button(str(_it["playlist"] or _it["title"]), key="cont_side_btn",
+                                 icon=":material/play_arrow:", help=f'Next: {_it["title"]}',
+                                 use_container_width=True):
+                        open_training(_it["cid"], _it["vid"])
+                    _pc = int(_it["done"] / _it["total"] * 100) if _it["total"] else 0
+                    md(f'<div class="side-cont-meta"><div class="side-cont-bar"><i style="width:{_pc}%"></i></div>'
+                       f'<span>{int(_it["done"])} of {int(_it["total"])} lessons</span></div>')
             label_text, done, total = side_progress(user)
             pct = int(done / total * 100) if total else 0
             md(f"""
             <div class="side-card">
-            <div class="side-card-row"><span>{esc(label_text)}</span><b>{int(done)} of {int(total)}</b></div>
-            <div class="side-meter"><div style="width:{pct}%"></div></div>
+            <div class="sc-ring" style="--p:{pct}"><span>{pct}%</span></div>
+            <div class="sc-text"><b>{int(done)} of {int(total)}</b><span>{esc(label_text)}</span></div>
+            </div>
+            """)
+            _nm = str(user.get("name") or "").strip()
+            _role_label = {"student": "Student", "doctor": "Doctor", "admin": "Admin"}.get(role, str(role or "").title())
+            md(f"""
+            <div class="side-me">
+            <div class="side-me-av">{esc((_nm[:1] or "G").upper())}</div>
+            <div class="side-me-text"><b>{esc(_nm or "Guest")}</b><span>{esc(_role_label)}</span></div>
             </div>
             """)
             spacer(2)
@@ -6951,28 +7542,139 @@ __DOTS__
 """.replace("__DOTS__", _SPLASH_DOTS)
 
 
+SPLASH2_SECONDS = 3.8   # مدة السبلاش التانية (Think Beyond. Become More.)
+
+
+def _s2_letters(text, start, step=0.05):
+    """كل حرف في span لوحده عشان يظهر بالدور (حركة حرف حرف)."""
+    out, i = [], 0
+    for ch in text:
+        if ch == " ":
+            out.append('<span class="sp">&nbsp;</span>')
+            continue
+        out.append(f'<span class="ch" style="animation-delay:{start + i * step:.2f}s">{html.escape(ch)}</span>')
+        i += 1
+    return "".join(out)
+
+
+_rnd2 = _random.Random(11)
+_S2_DOTS = "".join(
+    f'<i class="s2-dot" style="left:{_rnd2.randint(3, 97)}%;top:{_rnd2.randint(5, 95)}%;'
+    f'animation-delay:{_rnd2.random() * 2.5:.1f}s,{_rnd2.random() * 3:.1f}s"></i>'
+    for _ in range(26))
+
+SPLASH2_HTML = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&display=swap');
+@keyframes s2Ch { from { opacity: 0; transform: translateY(0.55em) scale(0.7) rotate(-5deg); filter: blur(10px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes s2Fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes s2Line { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+@keyframes s2Shine { 0%, 25% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+@keyframes s2Drift { from { transform: translate3d(-5vw, -3vh, 0) scale(1); } to { transform: translate3d(5vw, 4vh, 0) scale(1.15); } }
+@keyframes s2Twinkle { 0%, 100% { opacity: 0.1; } 50% { opacity: 0.85; } }
+@keyframes s2Float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
+@keyframes s2Spin { to { transform: rotate(360deg); } }
+@keyframes s2Pop { from { opacity: 0; transform: scale(0.5) rotate(-14deg); } to { opacity: 1; transform: none; } }
+@keyframes s2Out { 0%, 86% { opacity: 1; transform: none; visibility: visible; } 100% { opacity: 0; transform: scale(1.05); visibility: hidden; } }
+.splash2 { position: fixed; inset: 0; z-index: 999999; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; cursor: pointer;
+  font-family: 'Sora', 'Plus Jakarta Sans', 'Inter', 'Cairo', sans-serif;
+  background: radial-gradient(ellipse at 50% 40%, #351B73 0%, #170D30 48%, #08050F 100%); animation: s2Out 3.8s cubic-bezier(0.5, 0, 0.3, 1) forwards; }
+.s2-aurora { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; pointer-events: none; animation: s2Drift 6s ease-in-out infinite alternate; }
+.s2-aurora.a1 { left: -22vmax; top: -26vmax; background: radial-gradient(circle, rgba(124,58,237,0.42), transparent 62%); }
+.s2-aurora.a2 { right: -24vmax; bottom: -28vmax; background: radial-gradient(circle, rgba(244,114,182,0.20), transparent 62%); animation-delay: -2.5s; animation-direction: alternate-reverse; }
+.s2-grid { position: absolute; inset: 0; pointer-events: none; background-size: 56px 56px;
+  background-image: linear-gradient(rgba(167,139,250,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(167,139,250,0.06) 1px, transparent 1px);
+  -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 0%, transparent 68%); mask-image: radial-gradient(circle at 50% 45%, #000 0%, transparent 68%); }
+.s2-dot { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #DDD6FE; animation: s2Twinkle 2.6s ease-in-out infinite, s2Float 5s ease-in-out infinite; }
+.s2-logo-wrap { position: relative; width: 92px; height: 92px; display: flex; align-items: center; justify-content: center; animation: s2Pop 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.1s both; }
+.s2-ring { position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 55%, #A78BFA 85%, #F5D0FE 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
+  animation: s2Spin 2.4s linear infinite; }
+.splash2-logo { position: relative; width: 70px; height: 70px; border-radius: 21px; overflow: hidden; background: linear-gradient(135deg, #7C3AED, #C084FC); }
+.splash2-logo img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.s2-eyebrow { position: relative; margin-top: 26px; display: flex; align-items: center; gap: 14px; color: #C4B5FD; font-size: 12px; font-weight: 600; letter-spacing: 0.55em; text-indent: 0.55em; animation: s2Fade 0.7s ease 0.4s both; }
+.s2-eyebrow::before, .s2-eyebrow::after { content: ""; width: 34px; height: 1px; background: linear-gradient(90deg, transparent, rgba(196,181,253,0.7)); }
+.s2-eyebrow::after { transform: scaleX(-1); }
+.s2-l1, .s2-l2 { position: relative; margin: 0; padding: 0 16px; font-family: inherit; font-weight: 800; letter-spacing: -0.035em; line-height: 1.12; font-size: clamp(36px, 7.4vw, 88px); }
+.s2-l1 { margin-top: 20px; color: #FFFFFF; text-shadow: 0 6px 40px rgba(124,58,237,0.45); }
+.s2-l2 { margin-top: 2px; }
+.s2-l1 .ch { display: inline-block; animation: s2Ch 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
+.s2-l1 .sp { display: inline-block; width: 0.28em; }
+.s2-l2 .w { display: inline-block; margin: 0 0.12em; color: transparent; -webkit-text-fill-color: transparent;
+  background: linear-gradient(100deg, #A78BFA 30%, #F9A8D4 46%, #FFFFFF 50%, #F9A8D4 54%, #A78BFA 70%); background-size: 260% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  animation: s2Ch 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.15) both, s2Shine 2.4s ease-in-out 2.1s infinite; }
+.s2-line { position: relative; width: 190px; height: 3px; border-radius: 3px; margin-top: 34px; transform-origin: center;
+  background: linear-gradient(90deg, transparent, #7C3AED 25%, #F0ABFC 50%, #7C3AED 75%, transparent); animation: s2Line 0.9s ease 1.9s both; }
+@media (prefers-reduced-motion: reduce) { .splash2 { display: none !important; } }
+</style>
+<div class="splash2">
+<div class="s2-aurora a1"></div><div class="s2-aurora a2"></div>
+<div class="s2-grid"></div>
+__DOTS2__
+<div class="s2-logo-wrap"><div class="s2-ring"></div><div class="splash2-logo">__LOGO__</div></div>
+<div class="s2-eyebrow">G CODE</div>
+<h2 class="s2-l1">__L1__</h2>
+<h2 class="s2-l2"><span class="w" style="animation-delay:1.25s, 2.1s">Become</span><span class="w" style="animation-delay:1.5s, 2.3s">More.</span></h2>
+<div class="s2-line"></div>
+</div>
+""".replace("__DOTS2__", _S2_DOTS).replace("__L1__", _s2_letters("Think Beyond.", 0.5))
+
+
 def show_splash():
-    """شاشة افتتاحية بتظهر مرة واحدة في كل جلسة، وبتختفي لوحدها، ولو دوست عليها بتتقفل."""
+    """سبلاش أولى (G CODE) وبعدها سبلاش تانية (Think Beyond. Become More.). بتظهر مرة واحدة في الجلسة، والضغط عليها بيقفلها."""
     if st.session_state.get("splash_done"):
         return
     st.session_state.splash_done = True
     _logo = logo_src(256)
-    splash_html = SPLASH_HTML.replace("__LOGO__", f'<img src="{_logo}" alt="">' if _logo else "")
+    _img = f'<img src="{_logo}" alt="">' if _logo else ""
+    splash_html = SPLASH_HTML.replace("__LOGO__", _img)
+    splash2_html = SPLASH2_HTML.replace("__LOGO__", _img)
     try:
         import streamlit.components.v1 as components
         page = json.dumps(i18n.tr_html(splash_html) if i18n else splash_html)
-        # بنحط السبلاش في body الصفحة الأساسية (برّه عناصر ستريمليت) عشان يغطي الشاشة كلها
+        page2 = json.dumps(i18n.tr_html(splash2_html) if i18n else splash2_html)
+        t1 = int(SPLASH_SECONDS * 1000)
+        t2 = int(SPLASH2_SECONDS * 1000) + 600
+        # السبلاش الأولى في body الصفحة الأساسية (برّه عناصر ستريمليت) عشان تغطي الشاشة كلها،
+        # والتانية بتتحط تحتها قبل ما الأولى تخلص، فتظهر بعد ما الأولى تتقفل (أو لو اتضغط عليها)
         components.html(
             "<script>(function(){try{var P=window.parent;if(P.__gcodeSplash)return;P.__gcodeSplash=true;"
             "var D=P.document,w=D.createElement('div');w.id='gcode-splash-root';w.innerHTML=" + page + ";"
             "D.body.appendChild(w);"
-            "w.addEventListener('click',function(){try{w.remove();}catch(e){}});"
-            "setTimeout(function(){try{w.remove();}catch(e){}}," + str(int(SPLASH_SECONDS * 1000) + 600) + ");"
+            "var started=false;"
+            "function second(){if(started)return;started=true;try{"
+            "var s=D.createElement('div');s.id='gcode-splash2-root';s.innerHTML=" + page2 + ";"
+            "D.body.appendChild(s);"
+            "s.addEventListener('click',function(){try{s.remove();}catch(e){}});"
+            "setTimeout(function(){try{s.remove();}catch(e){}}," + str(t2) + ");"
+            "}catch(e){}}"
+            "w.addEventListener('click',function(){try{w.remove();}catch(e){}second();});"
+            "setTimeout(second," + str(t1) + ");"
+            "setTimeout(function(){try{w.remove();}catch(e){}}," + str(t1 + 600) + ");"
             "}catch(e){}})();</script>",
             height=1,
         )
     except Exception:
         md(splash_html)
+
+
+def show_auth_welcome(user):
+    """جملة ترحيب بعد تسجيل الدخول، وجملة تانية بعد إنشاء الحساب."""
+    kind = st.session_state.pop("_auth_welcome", None)
+    if not kind:
+        return
+    first = str((user or {}).get("name") or "").strip().split(" ")[0]
+    if kind == "register":
+        text = "Welcome to G CODE! Your learning journey starts now."
+        icon = "🎉"
+    else:
+        text = f"Welcome back, {first}! Great to see you again." if first else "Welcome back! Great to see you again."
+        icon = "👋"
+    if hasattr(st, "toast"):
+        st.toast(text, icon=icon)
+    else:
+        st.success(text)
 
 
 # =====================================================
@@ -7021,15 +7723,18 @@ def continue_items(student_id, limit=3):
 def student_saved_screen():
     user = current_user()
     student = get_student(user["id"])
-    page_header("Saved", "Playlists and offline trainings you saved for later.")
     if not student:
+        page_header("Saved", "Playlists and offline trainings you saved for later.")
         st.warning("Complete your profile first.")
         return
     fav = favorite_ids(student["id"])
     items = list_trainings()
     items = items[items["id"].isin(fav)] if not items.empty else items
+    _n = 0 if items.empty else len(items)
+    page_header("Saved", (f"You saved {_n} {'item' if _n == 1 else 'items'} to come back to. Tap the heart on a card to remove it."
+                          if _n else "Playlists and offline trainings you saved for later."))
     if items.empty:
-        empty_state("Nothing saved yet", "Tap Save on any playlist or offline training and it will show up here.")
+        empty_state("Nothing saved yet", "Tap the heart on any playlist or offline training and it will show up here.")
         return
     mine = student_enrollment_map(student["id"])
     mode = items["mode"].fillna("Online")
@@ -7359,6 +8064,8 @@ def main():
             google_error_screen(message)
             return
         user = current_user()
+
+    show_auth_welcome(user)
 
     if not user.get("onboarding_complete"):
         onboarding_screen()
