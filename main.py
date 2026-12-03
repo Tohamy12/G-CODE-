@@ -172,11 +172,22 @@ def esc(value, default=""):
 # 2. DATABASE
 # =====================================================
 
+def _journal_mode():
+    """WAL هو الوضع الأفضل لمستخدمين كتير (القراءة مبتتقفلش وقت الكتابة).
+    بنرجع لـ DELETE لو المشروع جوه فولدر متزامن (OneDrive/Dropbox...) أو لو اتحدد بالمتغير GCODE_DB_JOURNAL."""
+    forced = os.environ.get("GCODE_DB_JOURNAL", "").strip().lower()
+    if forced in ("wal", "delete"):
+        return forced
+    path = str(DB).lower()
+    return "delete" if any(k in path for k in ("onedrive", "dropbox", "google drive", "icloud")) else "wal"
+
+
 def connect():
-    conn = sqlite3.connect(DB, check_same_thread=False, timeout=10)
+    conn = sqlite3.connect(DB, check_same_thread=False, timeout=30)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA synchronous=NORMAL")
+        conn.execute("PRAGMA temp_store=MEMORY")
     except sqlite3.OperationalError:
         pass   # لو الملف مقفول أو الدسك بيرفض، الأوامر الجاية هي اللي هتبين المشكلة الحقيقية
     return conn
@@ -322,11 +333,15 @@ def repair_new_tables(conn):
 def init_db():
     with closing(connect()) as conn:
         try:
-            # DELETE بدل WAL: أأمن لو المشروع على Desktop/OneDrive أو فولدر متزامن،
-            # لأن WAL بيعمل ملفات جانبية (-wal / -shm) ممكن تبوّظ وتطلع disk I/O error
-            conn.execute("PRAGMA journal_mode=DELETE")
+            mode = _journal_mode()
+            got = conn.execute(f"PRAGMA journal_mode={mode}").fetchone()
+            if mode == "wal" and str(got[0]).lower() != "wal":
+                conn.execute("PRAGMA journal_mode=DELETE")   # الدسك مش بيدعم WAL
         except sqlite3.Error:
-            pass
+            try:
+                conn.execute("PRAGMA journal_mode=DELETE")
+            except sqlite3.Error:
+                pass
         conn.executescript(SCHEMA)
         repair_new_tables(conn)
 
@@ -351,7 +366,7 @@ def init_db():
         except sqlite3.IntegrityError:
             pass   # التحقق من تكرار الرقم بيتعمل في الكود برضه
         migrate(conn, "courses", {"cover_path": "TEXT", "mode": "TEXT DEFAULT 'Online'"})
-        migrate(conn, "enrollments", {"receipt_path": "TEXT", "coupon_code": "TEXT", "paid_price": "REAL"})
+        migrate(conn, "enrollments", {"receipt_path": "TEXT", "coupon_code": "TEXT", "paid_price": "REAL", "receipt_hash": "TEXT"})
         migrate(conn, "videos", {"pdf_path": "TEXT", "pdf_name": "TEXT"})   # ملف PDF مرفق مع الفيديو
         for ddl in (
             "CREATE TABLE IF NOT EXISTS video_progress (id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, video_id INTEGER NOT NULL, watched INTEGER DEFAULT 0, updated_at TEXT, UNIQUE(student_id, video_id))",
@@ -363,12 +378,19 @@ def init_db():
             "CREATE TABLE IF NOT EXISTS ratings (id INTEGER PRIMARY KEY AUTOINCREMENT, course_id INTEGER NOT NULL, student_id INTEGER NOT NULL, stars INTEGER NOT NULL, comment TEXT, created_at TEXT, UNIQUE(course_id, student_id))",
             "CREATE TABLE IF NOT EXISTS wallet_tx (id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, kind TEXT NOT NULL, amount REAL NOT NULL, status TEXT NOT NULL DEFAULT 'Pending', receipt_path TEXT, note TEXT, course_id INTEGER, enrollment_id INTEGER, created_at TEXT, decided_at TEXT, decided_by TEXT)",
             "CREATE INDEX IF NOT EXISTS idx_wallet_student ON wallet_tx(student_id, status)",
+            "CREATE TABLE IF NOT EXISTS wallet_settings (key TEXT PRIMARY KEY, value TEXT)",
+            "CREATE TABLE IF NOT EXISTS wallet_bonus (id INTEGER PRIMARY KEY AUTOINCREMENT, min_amount REAL NOT NULL, percent REAL NOT NULL, active INTEGER DEFAULT 1)",
+            "CREATE TABLE IF NOT EXISTS referrals (id INTEGER PRIMARY KEY AUTOINCREMENT, referrer_student_id INTEGER NOT NULL, referred_user_id INTEGER NOT NULL UNIQUE, code TEXT, status TEXT DEFAULT 'Pending', created_at TEXT, rewarded_at TEXT)",
+            "CREATE TABLE IF NOT EXISTS bundles (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, price REAL NOT NULL, active INTEGER DEFAULT 1, created_at TEXT)",
+            "CREATE TABLE IF NOT EXISTS bundle_items (id INTEGER PRIMARY KEY AUTOINCREMENT, bundle_id INTEGER NOT NULL, course_id INTEGER NOT NULL)",
             "CREATE INDEX IF NOT EXISTS idx_prog_student ON video_progress(student_id, course_id)",
             "CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, is_read)",
             "CREATE INDEX IF NOT EXISTS idx_notes_video ON video_notes(video_id)",
             "CREATE INDEX IF NOT EXISTS idx_ratings_course ON ratings(course_id)",
         ):
             conn.execute(ddl)
+        migrate(conn, "wallet_tx", {"receipt_hash": "TEXT", "reference": "TEXT"})
+        migrate(conn, "students", {"wallet_frozen": "INTEGER DEFAULT 0"})
         for stmt in (
             "CREATE INDEX IF NOT EXISTS idx_enr_course ON enrollments(course_id, status)",
             "CREATE INDEX IF NOT EXISTS idx_enr_student ON enrollments(student_id, status)",
@@ -2325,6 +2347,66 @@ html body .stApp [class*="st-key-res_"] { padding: 14px 16px; margin-top: 6px; b
 .wl-amt.neg { color: #FB7185; }
 .wl-amt.mut { opacity: 0.55; }
 
+.wl-stats { display: flex; flex-wrap: wrap; gap: 8px 36px; margin-top: 16px; }
+.wl-stats div { display: flex; flex-direction: column; gap: 2px; }
+.wl-stats b { font: 700 16px 'Sora', 'Inter', sans-serif; color: #FFFFFF; }
+.wl-stats span { font-size: 12px; color: #DDD6FE; }
+.wl-bonus { margin: 6px 0 12px; font-size: 13.5px; color: #22C55E; }
+.wl-tiers { display: flex; flex-direction: column; gap: 8px; }
+.wl-tier { display: flex; justify-content: space-between; font-size: 14px; padding: 6px 2px; border-bottom: 1px solid rgba(139,92,246,0.14); }
+.wl-tier b { color: #22C55E; font-family: 'Sora', 'Inter', sans-serif; }
+.wl-bprice { display: flex; align-items: baseline; gap: 12px; margin: 6px 0; }
+.wl-bprice b { font: 800 20px 'Sora', 'Inter', sans-serif; }
+.wl-bprice span { font-size: 12.5px; opacity: 0.65; }
+.wl-flag { margin: 4px 0; font-size: 13px; font-weight: 600; color: #F59E0B; }
+.wl-invite { margin-bottom: 8px; padding: 20px 24px; border-radius: 20px; border: 1px solid rgba(139,92,246,0.25); background: rgba(139,92,246,0.07); }
+.wl-code { margin: 6px 0 10px; font: 800 34px/1.1 'Sora', 'Inter', sans-serif; letter-spacing: 0.06em; color: #A78BFA; }
+.wl-inv-text { font-size: 14px; line-height: 1.6; opacity: 0.85; }
+
+/* ===== صفحتي الدخول وإنشاء الحساب ===== */
+.auth-hero { position: relative; overflow: hidden; min-height: 600px; display: flex; flex-direction: column; justify-content: center; padding: 48px 40px; border-radius: 28px;
+    border: 1px solid rgba(196,181,253,0.16); background: radial-gradient(130% 120% at 0% 0%, #3B1F7A 0%, #1B1136 52%, #0F0A1F 100%); }
+.ah-ring { position: absolute; border-radius: 50%; border: 1px solid rgba(196,181,253,0.14); pointer-events: none; }
+.ah-r1 { width: 460px; height: 460px; right: -150px; top: -170px; }
+.ah-r2 { width: 720px; height: 720px; right: -270px; top: -300px; border-color: rgba(196,181,253,0.07); }
+.ah-body { position: relative; z-index: 1; }
+.ah-title { margin: 0; font: 800 clamp(34px, 3.6vw, 46px)/1.12 'Sora', 'Inter', sans-serif; letter-spacing: -0.035em; color: #FFFFFF !important; }
+.ah-sub { margin: 18px 0 0; max-width: 46ch; font-size: 15.5px; line-height: 1.75; color: #B9AFD9 !important; }
+.ah-steps { position: relative; display: flex; flex-direction: column; gap: 26px; margin-top: 44px; }
+.ah-steps::before { content: ""; position: absolute; left: 7px; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: linear-gradient(180deg, #8B5CF6, rgba(232,121,249,0.25)); }
+.ah-step { position: relative; display: flex; gap: 22px; align-items: flex-start; }
+.ah-step i { flex: none; width: 16px; height: 16px; margin-top: 3px; border-radius: 50%; background: #1B1136; border: 2px solid #A78BFA; box-sizing: border-box; z-index: 1; }
+.ah-step:first-child i { background: linear-gradient(135deg, #7C3AED, #D946EF); border-color: transparent; }
+.ah-step b { display: block; font: 700 15.5px 'Sora', 'Inter', sans-serif; color: #FFFFFF; }
+.ah-step span { display: block; margin-top: 4px; font-size: 13.5px; line-height: 1.55; color: #A69DB8; }
+.auth-head { padding: 18px 10px 4px; }
+.auth-title { font: 800 30px/1.15 'Sora', 'Inter', sans-serif; letter-spacing: -0.03em; }
+.auth-sub { margin-top: 8px; font-size: 14px; opacity: 0.7; }
+.auth-hint { margin: -6px 0 8px; font-size: 12.5px; }
+.auth-hint.ok { color: #22C55E; }
+.auth-hint.bad { color: #F59E0B; }
+.pw-meter { display: flex; align-items: center; gap: 12px; margin: -4px 0 6px; }
+.pw-bar { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.pw-bar i { height: 5px; border-radius: 5px; background: rgba(167,139,250,0.2); }
+.pw-bar i.on.s1 { background: #EF4444; }
+.pw-bar i.on.s2 { background: #F59E0B; }
+.pw-bar i.on.s3 { background: #84CC16; }
+.pw-bar i.on.s4 { background: #22C55E; }
+.pw-meter b { min-width: 52px; text-align: right; font-size: 12.5px; }
+.pw-reqs { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-bottom: 10px; }
+.pw-req { display: flex; align-items: center; gap: 7px; font-size: 12.5px; opacity: 0.65; }
+.pw-req span { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
+.pw-req.ok { opacity: 1; color: #22C55E; }
+.pw-req.ok span { background: #22C55E; border-color: #22C55E; }
+/* اختيار الدور: كارتين */
+html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] { gap: 10px; width: 100%; }
+html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label { flex: 1; justify-content: center; padding: 11px 14px; border-radius: 14px; border: 1px solid rgba(139,92,246,0.28);
+    background: transparent; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; margin: 0; }
+html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label > div:first-child { display: none; }
+html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label:has(input:checked) { border-color: #A78BFA; background: rgba(139,92,246,0.16); }
+html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label:hover { border-color: #A78BFA; }
+@media (max-width: 900px) { .auth-hero { min-height: 0; padding: 30px 24px; } .ah-steps { display: none; } }
+
 /* رابط See all */
 html body .stApp [class*="st-key-seeall_"] { display: flex; justify-content: flex-end; }
 html body .stApp [class*="st-key-seeall_"] button { width: auto !important; min-height: 34px !important; padding: 0 6px !important; background: transparent !important; border: none !important; box-shadow: none !important; flex-direction: row-reverse; gap: 6px; }
@@ -2350,26 +2432,44 @@ def apply_theme():
 # 6. AUTHENTICATION SCREEN
 # =====================================================
 
+def password_strength(pw):
+    """(درجة من 0 لـ 4، كلمة توصيف، قايمة شروط)."""
+    pw = pw or ""
+    long_enough = len(pw) >= 8
+    mixed = bool(re.search(r"[A-Za-z]", pw)) and bool(re.search(r"\d", pw))
+    extra = len(pw) >= 12 or bool(re.search(r"[^\w\s]", pw))
+    cases = bool(re.search(r"[a-z]", pw)) and bool(re.search(r"[A-Z]", pw))
+    score = (long_enough + mixed + extra + cases) if pw else 0
+    word = [("Too short" if pw else ""), "Weak", "Okay", "Good", "Strong"][score]
+    return score, word, [("At least 8 characters", long_enough), ("Letters and numbers", mixed)]
+
+
+def _pw_meter_html(pw, confirm):
+    score, word, reqs = password_strength(pw)
+    segs = "".join(f'<i class="on s{score}"></i>' if k < score else "<i></i>" for k in range(4))
+    items = list(reqs)
+    if confirm:
+        items.append(("Passwords match", pw == confirm))
+    lines = "".join(f'<div class="pw-req {"ok" if ok else ""}"><span></span>{esc(t)}</div>' for t, ok in items)
+    return f'<div class="pw-meter"><div class="pw-bar">{segs}</div><b>{esc(word)}</b></div><div class="pw-reqs">{lines}</div>'
+
+
 def auth_screen():
     left, right = st.columns([1.05, 1.0], gap="large")
 
     with left:
         md('<div class="sticky-marker"></div>')
         md("""
-        <div class="hero-panel" style="min-height:570px;padding:45px 30px;border-radius:25px;
-        background:linear-gradient(145deg,#21143B,#120E20);
-        border:1px solid rgba(196,181,253,0.15);display:flex;
-        flex-direction:column;justify-content:center;overflow:hidden;">
-        <div class="orb orb1"></div><div class="orb orb2"></div><div class="orb orb3"></div>
-        <div style="color:#C4B5FD;font-size:13px;letter-spacing:3px;">THE FUTURE OF LEARNING</div>
-        <h1 style="color:white;font-size:43px;line-height:1.2;margin-top:25px;">
-        Find the training that <span class="shimmer-text">fits you.</span></h1>
-        <p style="color:#A69DB8;font-size:15px;line-height:1.9;margin-top:15px;">
-        Pick your interests, explore every track, and get matched with the right training from doctors you can trust.</p>
-        <div style="margin-top:45px;padding:22px;background:rgba(139,92,246,0.10);
-        border:1px solid rgba(196,181,253,0.15);border-radius:16px;">
-        <div style="color:white;font-weight:700;">Smarter training. Better skills.</div>
-        <div style="color:#A69DB8;font-size:12px;margin-top:10px;">Your next chapter starts here.</div>
+        <div class="auth-hero">
+        <div class="ah-ring ah-r1"></div><div class="ah-ring ah-r2"></div>
+        <div class="ah-body">
+        <h1 class="ah-title">Find the training that fits you.</h1>
+        <p class="ah-sub">Pick your interests, explore every track, and get matched with the right training from doctors you can trust.</p>
+        <div class="ah-steps">
+        <div class="ah-step"><i></i><div><b>Tell us what you like</b><span>Choose your track and interests. It takes a minute.</span></div></div>
+        <div class="ah-step"><i></i><div><b>Get matched</b><span>See trainings picked for you, with video lessons and PDF handouts.</span></div></div>
+        <div class="ah-step"><i></i><div><b>Learn at your pace</b><span>Subscribe from your wallet, track your progress and earn a certificate.</span></div></div>
+        </div>
         </div>
         </div>
         """)
@@ -2379,10 +2479,9 @@ def auth_screen():
         if _logo:
             md(f'<div style="padding:10px 10px 0;"><img class="login-logo" src="{_logo}" alt="G CODE"></div>')
         md("""
-        <div style="padding:20px 10px 5px 10px;">
-        <div style="font-size:12px;color:#A78BFA;letter-spacing:2px;font-weight:700;">G CODE PLATFORM</div>
-        <div style="font-size:30px;font-weight:800;color:white;margin-top:12px;">Welcome to G CODE</div>
-        <div style="color:#A69DB8;font-size:13px;margin-top:8px;">Sign in or create your account to continue.</div>
+        <div class="auth-head">
+        <div class="auth-title">Welcome to G CODE</div>
+        <div class="auth-sub">Sign in, or create an account to start learning.</div>
         </div>
         """)
 
@@ -2393,17 +2492,17 @@ def auth_screen():
         if google_configured():
             google_button()
 
-        tab_login, tab_register, tab_admin = st.tabs(
-            ["Sign In", "Create Account", "Admin"])
+        tab_login, tab_register, tab_admin = st.tabs(["Sign in", "Create account", "Admin"])
 
+        # ---------------- تسجيل الدخول ----------------
         with tab_login:
-            spacer(15)
+            spacer(10)
             with st.form("login_form"):
-                email = st.text_input("Email or Phone Number",
+                email = st.text_input("Email or phone number",
                                       placeholder="name@example.com or 01012345678")
                 password = st.text_input("Password", type="password",
                                          placeholder="Enter your password")
-                submitted = st.form_submit_button("Sign In", use_container_width=True)
+                submitted = st.form_submit_button("Sign in", use_container_width=True)
 
             if submitted:
                 st.session_state.pop("unverified_email", None)
@@ -2437,32 +2536,44 @@ def auth_screen():
                         st.success("If this email is registered, a reset link is on its way. Check your inbox.")
             else:
                 st.caption("Forgot your password? Ask the admin to reset it for you.")
+            st.caption("New here? Open the Create account tab. It takes less than a minute.")
 
+        # ---------------- إنشاء حساب ----------------
         with tab_register:
-            spacer(15)
-            with st.form("register_form"):
-                name = st.text_input("Full Name", placeholder="Your full name")
-                email = st.text_input("Email Address", placeholder="name@example.com",
-                                      key="register_email")
-                password = st.text_input("Password", type="password",
-                                         placeholder="At least 8 characters",
-                                         key="register_password")
-                confirm = st.text_input("Confirm Password", type="password",
-                                        placeholder="Repeat your password")
-                role = st.selectbox("I am a", ["Student", "Doctor"])
-                submitted = st.form_submit_button("Create Account",
-                                                  use_container_width=True)
+            spacer(10)
+            role = st.radio("I am a", ["Student", "Doctor"], horizontal=True, key="reg_role")
+            name = st.text_input("Full name", placeholder="Your full name", key="reg_name")
+            email = st.text_input("Email address", placeholder="name@example.com", key="reg_email")
+            if email.strip():
+                good_mail = bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email.strip()))
+                md(f'<div class="auth-hint {"ok" if good_mail else "bad"}">{"This email looks good." if good_mail else "Enter a valid email address."}</div>')
+            password = st.text_input("Password", type="password", placeholder="At least 8 characters", key="reg_pw")
+            confirm = st.text_input("Confirm password", type="password", placeholder="Repeat your password", key="reg_pw2")
+            if password or confirm:
+                md(_pw_meter_html(password, confirm))
+            invite = ""
+            if role == "Student":
+                with st.expander("Have an invite code from a friend?"):
+                    invite = st.text_input("Invite code", placeholder="GC3EF", key="reg_invite",
+                                           help="You and your friend both get a wallet bonus after your first top-up.")
 
-            if submitted:
+            if st.button("Create account", key="reg_submit", type="primary", use_container_width=True):
                 if not all([name.strip(), email.strip(), password, confirm]):
                     st.warning("Please complete all fields.")
                 elif password != confirm:
                     st.error("Passwords do not match.")
+                elif invite.strip() and not student_from_ref_code(invite):
+                    st.error("This invite code is not valid. Check it, or clear the field.")
                 else:
                     ok, message = register_user(
                         name, email, password,
                         "student" if role == "Student" else "doctor",
                     )
+                    if ok:
+                        if invite.strip() and role == "Student":
+                            new_u = one("SELECT id FROM users WHERE email=?", (email.strip().lower(),))
+                            if new_u:
+                                apply_invite_code(int(new_u["id"]), invite)
                     if ok and message == "verify_email":
                         st.success("Account created. We sent a confirmation link to your email. "
                                    "Open it, then sign in.")
@@ -2472,12 +2583,13 @@ def auth_screen():
                     else:
                         st.error(message)
 
+        # ---------------- الأدمن ----------------
         with tab_admin:
-            spacer(15)
+            spacer(10)
             with st.form("admin_form"):
-                code = st.text_input("Admin Code", type="password",
+                code = st.text_input("Admin code", type="password",
                                      placeholder="Enter the admin code")
-                submitted = st.form_submit_button("Enter Admin Panel",
+                submitted = st.form_submit_button("Enter admin panel",
                                                   use_container_width=True)
 
             if submitted:
@@ -3401,10 +3513,15 @@ def attach_receipt(course_id, student_id, uploaded):
               (course_id, student_id))
     if not row:
         return False
+    h = _file_hash(uploaded)
+    if h and (one("SELECT id FROM enrollments WHERE receipt_hash=? AND id!=?", (h, row["id"]))
+              or one("SELECT id FROM wallet_tx WHERE receipt_hash=? AND status!='Rejected'", (h,))):
+        st.session_state["_receipt_err"] = "This receipt image was already used. Upload the receipt of your own transfer."
+        return False
     name = save_receipt_file(uploaded)
     if not name:
         return False
-    write("UPDATE enrollments SET receipt_path=? WHERE id=?", (name, row["id"]))
+    write("UPDATE enrollments SET receipt_path=?, receipt_hash=? WHERE id=?", (name, h, row["id"]))
     old = receipt_file(row["receipt_path"])
     if old:
         try:
@@ -3499,7 +3616,7 @@ def payment_box(price, course_id=None, student_id=None):
                 if attach_receipt(int(course_id), int(student_id), up):
                     st.success("Receipt sent. The admin will review it.")
                 else:
-                    st.error("That image could not be read. Try a PNG or JPG file.")
+                    st.error(st.session_state.pop("_receipt_err", None) or "That image could not be read. Try a PNG or JPG file.")
 
 
 # =====================================================
@@ -3530,28 +3647,139 @@ def wallet_credit(student_id, amount, kind, note="", course_id=None, enrollment_
           (int(student_id), kind, float(amount), note, course_id, enrollment_id, now, now, by))
 
 
-def request_topup(student_id, amount, uploaded):
+def wl_get(key, default=0.0):
+    row = one("SELECT value FROM wallet_settings WHERE key=?", (key,))
+    try:
+        return float(row["value"]) if row else float(default)
+    except (TypeError, ValueError):
+        return float(default)
+
+
+def wl_set(key, value):
+    write("INSERT INTO wallet_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+          (key, str(value)))
+
+
+def wallet_frozen(student_id):
+    row = one("SELECT wallet_frozen AS f FROM students WHERE id=?", (int(student_id),))
+    return bool(row and row["f"])
+
+
+def set_wallet_frozen(student_id, frozen):
+    write("UPDATE students SET wallet_frozen=? WHERE id=?", (1 if frozen else 0, int(student_id)))
+    log_action("Wallet frozen" if frozen else "Wallet unfrozen", f"student {int(student_id)}")
+
+
+def _file_hash(uploaded):
+    import hashlib
+    try:
+        return hashlib.sha256(bytes(uploaded.getbuffer())).hexdigest()
+    except Exception:
+        return None
+
+
+def topup_bonus(amount):
+    """(نسبة البونص, قيمته) حسب أعلى شريحة منطبقة على المبلغ."""
+    row = one("SELECT percent FROM wallet_bonus WHERE active=1 AND min_amount<=? ORDER BY min_amount DESC LIMIT 1",
+              (float(amount),))
+    pct = float(row["percent"]) if row else 0.0
+    return pct, float(round(float(amount) * pct / 100))
+
+
+def request_topup(student_id, amount, uploaded, reference=""):
+    if wallet_frozen(student_id):
+        return False, "Your wallet is frozen. Please contact the admin."
     try:
         amount = float(amount)
     except (TypeError, ValueError):
         return False, "Enter a valid amount."
     if amount < WALLET_MIN_TOPUP or amount > WALLET_MAX_TOPUP:
         return False, f"The amount must be between {WALLET_MIN_TOPUP} and {WALLET_MAX_TOPUP:,} EGP."
+    ref = re.sub(r"\s+", "", str(reference or "")).upper()
+    if len(ref) < 4:
+        return False, "Enter the transfer reference number from your receipt (at least 4 characters)."
     if not uploaded:
         return False, "Upload the transfer receipt first."
+    if one("SELECT id FROM wallet_tx WHERE reference=? AND status IN ('Pending','Approved')", (ref,)):
+        return False, "This reference number was already used."
+    limit = wl_get("daily_topup_limit", 10000)
+    if limit > 0:
+        used = float(one("""SELECT COALESCE(SUM(amount),0) AS s FROM wallet_tx
+                            WHERE student_id=? AND kind='topup' AND status IN ('Pending','Approved')
+                            AND substr(created_at,1,10)=?""",
+                         (int(student_id), datetime.now().strftime("%Y-%m-%d")))["s"] or 0)
+        if used + amount > limit:
+            return False, (f"The daily top-up limit is EGP {limit:,.0f}. "
+                           f"You can add EGP {max(limit - used, 0):,.0f} more today.")
     waiting = one("SELECT COUNT(*) AS c FROM wallet_tx WHERE student_id=? AND kind='topup' AND status='Pending'",
                   (int(student_id),))["c"]
     if waiting >= 5:
         return False, "You already have 5 top-ups waiting for approval. Please wait for the admin."
+    h = _file_hash(uploaded)
+    if h and (one("SELECT id FROM wallet_tx WHERE receipt_hash=? AND status!='Rejected'", (h,))
+              or one("SELECT id FROM enrollments WHERE receipt_hash=?", (h,))):
+        return False, "This receipt image was already used. Upload the receipt of your new transfer."
     name = save_receipt_file(uploaded)
     if not name:
         return False, "That image could not be read. Try a PNG or JPG file."
-    write("""INSERT INTO wallet_tx (student_id, kind, amount, status, receipt_path, created_at)
-             VALUES (?, 'topup', ?, 'Pending', ?, ?)""", (int(student_id), amount, name, datetime.now().isoformat()))
+    write("""INSERT INTO wallet_tx (student_id, kind, amount, status, receipt_path, created_at, receipt_hash, reference)
+             VALUES (?, 'topup', ?, 'Pending', ?, ?, ?, ?)""",
+          (int(student_id), amount, name, datetime.now().isoformat(), h, ref))
     who = one("SELECT name FROM students WHERE id=?", (int(student_id),))
     for uid in _admin_ids():
         notify(uid, f"{(who['name'] if who else 'A student')} sent a wallet top-up of {amount:,.0f} EGP.")
     return True, "Top-up request sent. The admin will check the transfer and add it to your wallet."
+
+
+def ref_code_for(student_id):
+    return "GC" + format(1000 + 7 * int(student_id), "X")
+
+
+def student_from_ref_code(code):
+    m = re.fullmatch(r"GC([0-9A-F]+)", re.sub(r"\s+", "", str(code or "")).upper())
+    if not m:
+        return None
+    n = int(m.group(1), 16) - 1000
+    if n <= 0 or n % 7:
+        return None
+    return one("SELECT id, user_id FROM students WHERE id=?", (n // 7,))
+
+
+def apply_invite_code(user_id, code):
+    ref = student_from_ref_code(code)
+    if not ref:
+        return False, "This invite code is not valid."
+    if ref["user_id"] == int(user_id):
+        return False, "You cannot use your own invite code."
+    if one("SELECT id FROM referrals WHERE referred_user_id=?", (int(user_id),)):
+        return False, "You already used an invite code."
+    me = one("SELECT id FROM students WHERE user_id=?", (int(user_id),))
+    if me and one("SELECT id FROM wallet_tx WHERE student_id=? AND kind='topup' AND status='Approved'", (int(me["id"]),)):
+        return False, "Invite codes only work before your first top-up."
+    write("INSERT INTO referrals (referrer_student_id, referred_user_id, code, status, created_at) VALUES (?,?,?, 'Pending', ?)",
+          (int(ref["id"]), int(user_id), re.sub(r"\s+", "", str(code)).upper(), datetime.now().isoformat()))
+    return True, "Invite code added. You and your friend get a bonus after your first approved top-up."
+
+
+def _referral_reward(student_id):
+    stu = one("SELECT user_id FROM students WHERE id=?", (int(student_id),))
+    if not stu or not stu["user_id"]:
+        return
+    ref = one("SELECT * FROM referrals WHERE referred_user_id=? AND status='Pending'", (int(stu["user_id"]),))
+    if not ref:
+        return
+    first = one("SELECT COUNT(*) AS c FROM wallet_tx WHERE student_id=? AND kind='topup' AND status='Approved'",
+                (int(student_id),))["c"]
+    bonus = wl_get("referral_bonus", 50)
+    if first != 1 or bonus <= 0:
+        return
+    wallet_credit(int(ref["referrer_student_id"]), bonus, "referral", "Invite reward", by="referral")
+    wallet_credit(int(student_id), bonus, "referral", "Invite bonus", by="referral")
+    write("UPDATE referrals SET status='Rewarded', rewarded_at=? WHERE id=?", (datetime.now().isoformat(), int(ref["id"])))
+    notify(int(stu["user_id"]), f"Invite bonus: EGP {bonus:,.0f} was added to your wallet.")
+    other = one("SELECT user_id FROM students WHERE id=?", (int(ref["referrer_student_id"]),))
+    if other and other["user_id"]:
+        notify(int(other["user_id"]), f"Your friend joined with your invite code. EGP {bonus:,.0f} was added to your wallet.")
 
 
 def decide_topup(tx_id, approve, amount=None, note=""):
@@ -3567,15 +3795,20 @@ def decide_topup(tx_id, approve, amount=None, note=""):
             return False, "The amount must be more than zero."
         write("UPDATE wallet_tx SET status='Approved', amount=?, note=?, decided_at=?, decided_by=? WHERE id=? AND status='Pending'",
               (amt, (note or "").strip(), now, by, int(tx_id)))
+        pct, bonus = topup_bonus(amt)
+        if bonus > 0:
+            wallet_credit(int(t["student_id"]), bonus, "bonus", f"Top-up bonus {pct:g}%", by="bonus")
+        _referral_reward(int(t["student_id"]))
         log_action("Wallet top-up approved", f"student {int(t['student_id'])} - {amt:,.0f} EGP")
         if t["uid"]:
-            notify(int(t["uid"]), f"Your top-up was approved. {amt:,.0f} EGP was added to your wallet.")
-        return True, f"{amt:,.0f} EGP added to the wallet."
+            notify(int(t["uid"]), f"Your top-up was approved. {amt:,.0f} EGP was added to your wallet"
+                                  + (f" plus {bonus:,.0f} EGP bonus." if bonus > 0 else "."))
+        return True, f"{amt:,.0f} EGP added to the wallet" + (f" (+{bonus:,.0f} bonus)." if bonus > 0 else ".")
     write("UPDATE wallet_tx SET status='Rejected', note=?, decided_at=?, decided_by=? WHERE id=? AND status='Pending'",
           ((note or "").strip(), now, by, int(tx_id)))
     log_action("Wallet top-up rejected", f"student {int(t['student_id'])}")
     if t["uid"]:
-        notify(int(t["uid"]), "Your wallet top-up was not approved." + (f" Note: {note.strip()}" if (note or "").strip() else ""))
+        notify(int(t["uid"]), "Your wallet top-up was not approved." + (f" Reason: {note.strip()}" if (note or "").strip() else ""))
     return True, "Top-up rejected."
 
 
@@ -3601,51 +3834,200 @@ def wallet_net_price(course_id, student_id):
     return float(_effective_price_for(int(course_id)))
 
 
+def _wallet_cashback(student_id, total):
+    pct = wl_get("cashback_percent", 0)
+    if pct > 0:
+        cb = float(round(float(total) * pct / 100))
+        if cb > 0:
+            wallet_credit(student_id, cb, "cashback", f"Cashback {pct:g}%", by="cashback")
+            return cb
+    return 0.0
+
+
+def wallet_checkout(student_id, items, label=""):
+    """بيدفع تدريب أو أكتر من الرصيد مرة واحدة. items = [(course_id, amount)]. بيرجع (نجح, رسالة)."""
+    student_id = int(student_id)
+    if wallet_frozen(student_id):
+        return False, "Your wallet is frozen. Please contact the admin."
+    items = [(int(c), float(a)) for c, a in items]
+    if not items:
+        return False, "Pick at least one training."
+    total = sum(a for _, a in items)
+    if total <= 0:
+        return False, "These trainings are free."
+    infos = {}
+    for cid, _amount in items:
+        c = one("""SELECT c.id, c.title, c.seats,
+                          (SELECT COUNT(*) FROM enrollments e WHERE e.course_id=c.id AND e.status='Accepted') AS accepted
+                   FROM courses c WHERE c.id=?""", (cid,))
+        if not c:
+            return False, "One of the trainings no longer exists."
+        ex = one("SELECT id, status FROM enrollments WHERE course_id=? AND student_id=?", (cid, student_id))
+        if ex and ex["status"] == "Accepted":
+            return False, f"You already have access to \u201c{c['title']}\u201d."
+        if ex and ex["status"] == "Refunded":
+            return False, f"\u201c{c['title']}\u201d was cancelled for you. Contact the admin to join again."
+        seats = int(c["seats"] or 0)
+        if seats > 0 and int(c["accepted"] or 0) >= seats:
+            return False, f"\u201c{c['title']}\u201d is full."
+        infos[cid] = (c, ex)
+    now = datetime.now().isoformat()
+    eids = []
+    with closing(connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        bal = float(conn.execute("SELECT COALESCE(SUM(amount),0) FROM wallet_tx WHERE student_id=? AND status='Approved'",
+                                 (student_id,)).fetchone()[0] or 0)
+        if bal + 1e-9 < total:
+            conn.rollback()
+            return False, f"Your balance ({bal:,.0f} EGP) is lower than the total ({total:,.0f} EGP)."
+        for cid, amount in items:
+            c, ex = infos[cid]
+            if ex:
+                eid = int(ex["id"])
+                conn.execute("UPDATE enrollments SET paid_price=?, plan='full' WHERE id=?", (amount, eid))
+            else:
+                cur = conn.execute("""INSERT INTO enrollments (course_id, student_id, status, created_at, paid_price, plan)
+                                      VALUES (?,?,'Pending',?,?, 'full')""", (cid, student_id, now, amount))
+                eid = int(cur.lastrowid)
+            conn.execute("""INSERT INTO wallet_tx (student_id, kind, amount, status, note, course_id, enrollment_id, created_at, decided_at, decided_by)
+                            VALUES (?, 'purchase', ?, 'Approved', ?, ?, ?, ?, ?, 'wallet')""",
+                         (student_id, -amount, c["title"] + (f" ({label})" if label else ""), cid, eid, now, now))
+            eids.append(eid)
+        conn.commit()
+    st.cache_data.clear()
+    done, failed = [], None
+    for eid in eids:
+        ok, msg = set_enrollment_status(eid, "Accepted")
+        if not ok:
+            failed = msg or "Could not open the training."
+            break
+        done.append(eid)
+    if failed is not None:
+        for eid in eids:
+            write("UPDATE wallet_tx SET status='Void' WHERE enrollment_id=? AND kind='purchase' AND status='Approved'", (eid,))
+        for eid in done:
+            write("UPDATE enrollments SET status='Pending' WHERE id=?", (eid,))
+        return False, failed + " Your money was not taken."
+    cb = _wallet_cashback(student_id, total)
+    log_action("Wallet purchase", f"student {student_id} - {len(items)} training(s) - {total:,.0f} EGP")
+    names = ", ".join(infos[c][0]["title"] for c, _ in items)
+    msg = f"Subscribed to {names}. {total:,.0f} EGP was taken from your wallet."
+    if cb > 0:
+        msg += f" You got {cb:,.0f} EGP cashback."
+    return True, msg
+
+
+def wallet_net_price_safe(course_id, student_id):
+    try:
+        return wallet_net_price(course_id, student_id)
+    except Exception:
+        return 0.0
+
+
 def wallet_pay(course_id, student_id):
-    """بيدفع التدريب من رصيد الطالب ويفتح له الوصول فوراً. بيرجع (نجح, رسالة)."""
-    course_id, student_id = int(course_id), int(student_id)
-    c = one("""SELECT c.id, c.title, c.seats,
-                      (SELECT COUNT(*) FROM enrollments e WHERE e.course_id=c.id AND e.status='Accepted') AS accepted
-               FROM courses c WHERE c.id=?""", (course_id,))
-    if not c:
-        return False, "Training not found."
-    existing = one("SELECT id, status FROM enrollments WHERE course_id=? AND student_id=?", (course_id, student_id))
-    if existing and existing["status"] == "Accepted":
-        return False, "You already have access to this training."
-    if existing and existing["status"] == "Refunded":
-        return False, "This enrollment was cancelled. Contact the admin to join again."
-    seats = int(c["seats"] or 0)
-    if seats > 0 and int(c["accepted"] or 0) >= seats:
-        return False, "This training is full."
+    """بيدفع تدريب واحد من رصيد الطالب ويفتح له الوصول فوراً."""
     price = wallet_net_price(course_id, student_id)
     if price <= 0:
         return False, "This training is free."
-    now = datetime.now().isoformat()
-    with closing(connect()) as conn:
-        conn.execute("BEGIN IMMEDIATE")      # نقفل الكتابة عشان الرصيد ما يتصرفش مرتين
-        bal = float(conn.execute("SELECT COALESCE(SUM(amount),0) FROM wallet_tx WHERE student_id=? AND status='Approved'",
-                                 (student_id,)).fetchone()[0] or 0)
-        if bal + 1e-9 < price:
-            conn.rollback()
-            return False, f"Your balance ({bal:,.0f} EGP) is lower than the price ({price:,.0f} EGP)."
-        if existing:
-            eid = int(existing["id"])
-            conn.execute("UPDATE enrollments SET paid_price=?, plan='full' WHERE id=?", (price, eid))
+    return wallet_checkout(student_id, [(int(course_id), price)])
+
+
+def bundle_items_df(bundle_id):
+    return read("""SELECT c.id, c.title, c.price FROM bundle_items bi JOIN courses c ON c.id = bi.course_id
+                   WHERE bi.bundle_id=? ORDER BY c.title""", (int(bundle_id),))
+
+
+def bundle_checkout(student_id, bundle_id):
+    b = one("SELECT * FROM bundles WHERE id=? AND active=1", (int(bundle_id),))
+    if not b:
+        return False, "This bundle is not available."
+    df = bundle_items_df(bundle_id)
+    if df.empty:
+        return False, "This bundle has no trainings."
+    ids = [int(x) for x in df["id"]]
+    prices = [float(_effective_price_for(i)) for i in ids]
+    list_total, price = sum(prices), float(b["price"])
+    shares, running = [], 0.0
+    for i, (cid, p) in enumerate(zip(ids, prices)):
+        share = (price - running) if i == len(ids) - 1 else float(round(price * (p / list_total) if list_total > 0 else price / len(ids)))
+        running += share
+        shares.append((cid, max(share, 0.0)))
+    owned = {int(r["course_id"]) for _, r in read(
+        "SELECT course_id FROM enrollments WHERE student_id=? AND status='Accepted'", (int(student_id),)).iterrows()}
+    remaining = [(c, a) for c, a in shares if c not in owned]
+    if not remaining:
+        return False, "You already have every training in this bundle."
+    return wallet_checkout(student_id, remaining, b["name"])
+
+
+def wallet_stats(student_id):
+    month = datetime.now().strftime("%Y-%m")
+    r = one("""SELECT COALESCE(SUM(CASE WHEN kind='topup' AND status='Approved' THEN amount END), 0) AS topped,
+                      COALESCE(SUM(CASE WHEN kind IN ('bonus','referral','cashback') AND status='Approved' THEN amount END), 0) AS earned,
+                      COALESCE(SUM(CASE WHEN kind='purchase' AND status='Approved' AND substr(created_at,1,7)=? THEN -amount END), 0) AS spent
+               FROM wallet_tx WHERE student_id=?""", (month, int(student_id)))
+    return float(r["topped"] or 0), float(r["spent"] or 0), float(r["earned"] or 0)
+
+
+def wallet_nudge(student_id, user_id):
+    """تنبيه مرة في الجلسة: تدريب محفوظ عند الطالب ورصيده ناقص (أو كفاية) للاشتراك."""
+    if st.session_state.get("_wl_nudged"):
+        return
+    st.session_state["_wl_nudged"] = True
+    bal = wallet_balance(student_id)
+    rows = read("""SELECT c.id, c.title FROM favorites f JOIN courses c ON c.id = f.course_id
+                   WHERE f.student_id=? AND COALESCE(c.price, 0) > 0
+                   AND c.id NOT IN (SELECT course_id FROM enrollments WHERE student_id=? AND status IN ('Accepted','Pending'))
+                   LIMIT 4""", (int(student_id), int(student_id)))
+    sent = 0
+    since = (date.today() - timedelta(days=7)).isoformat()
+    for r in rows.itertuples():
+        key = f"nudge:{int(student_id)}:{int(r.id)}"
+        last = one("SELECT value FROM wallet_settings WHERE key=?", (key,))
+        if last and str(last["value"]) >= since:
+            continue
+        price = float(_effective_price_for(int(r.id)))
+        if price <= 0:
+            continue
+        if bal >= price:
+            msg = f"You can subscribe to \u201c{r.title}\u201d right now from your wallet."
         else:
-            cur = conn.execute("""INSERT INTO enrollments (course_id, student_id, status, created_at, paid_price, plan)
-                                  VALUES (?,?,'Pending',?,?, 'full')""", (course_id, student_id, now, price))
-            eid = int(cur.lastrowid)
-        conn.execute("""INSERT INTO wallet_tx (student_id, kind, amount, status, note, course_id, enrollment_id, created_at, decided_at, decided_by)
-                        VALUES (?, 'purchase', ?, 'Approved', ?, ?, ?, ?, ?, 'wallet')""",
-                     (student_id, -price, c["title"], course_id, eid, now, now))
-        conn.commit()
-    st.cache_data.clear()
-    ok, msg = set_enrollment_status(eid, "Accepted")
-    if not ok:
-        write("UPDATE wallet_tx SET status='Void' WHERE enrollment_id=? AND kind='purchase' AND status='Approved'", (eid,))
-        return False, msg or "Could not open the training. Your money was not taken."
-    log_action("Wallet purchase", f"student {student_id} - {c['title']} - {price:,.0f} EGP")
-    return True, f"Subscribed to \u201c{c['title']}\u201d. {price:,.0f} EGP was taken from your wallet."
+            msg = f"Add EGP {price - bal:,.0f} to your wallet and subscribe to \u201c{r.title}\u201d."
+        notify(int(user_id), msg, int(r.id))
+        wl_set(key, date.today().isoformat())
+        sent += 1
+        if sent >= 2:
+            break
+
+
+def make_invoice_pdf(student_name, title, amount, when, number):
+    import io, textwrap
+    from PIL import Image, ImageDraw
+    W, H = 1240, 900
+    img = Image.new("RGB", (W, H), (250, 248, 255))
+    d = ImageDraw.Draw(img)
+    d.rectangle((30, 30, W - 30, H - 30), outline=(196, 181, 253), width=3)
+    logo = Image.open(io.BytesIO(base64.b64decode(_EMBEDDED_LOGO))).convert("RGB").resize((96, 96))
+    mask = Image.new("L", (96, 96), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, 96, 96), radius=24, fill=255)
+    img.paste(logo, (80, 70), mask)
+    d.text((200, 82), "G CODE", font=_cert_font(44, True), fill=(60, 30, 120))
+    d.text((200, 134), "Payment receipt", font=_cert_font(28), fill=(107, 101, 133))
+    d.text((W - 380, 90), f"No. {number}", font=_cert_font(28, True), fill=(75, 69, 104))
+    y = 260
+    rows = [("Student", student_name), ("Training", "\n".join(textwrap.wrap(title, 44)[:2])),
+            ("Paid from", "Wallet balance"), ("Date", when)]
+    for k, v in rows:
+        d.text((80, y), k, font=_cert_font(28), fill=(107, 101, 133))
+        d.text((380, y), v, font=_cert_font(32, True), fill=(30, 27, 46))
+        y += 70 + (40 if "\n" in v else 0)
+    d.line((80, y + 10, W - 80, y + 10), fill=(196, 181, 253), width=2)
+    d.text((80, y + 40), "Amount paid", font=_cert_font(32), fill=(107, 101, 133))
+    d.text((380, y + 30), f"EGP {amount:,.0f}", font=_cert_font(60, True), fill=(124, 58, 237))
+    d.text((80, H - 100), "Thank you for learning with G CODE.", font=_cert_font(26), fill=(107, 101, 133))
+    buf = io.BytesIO()
+    img.save(buf, "PDF", resolution=150.0)
+    return buf.getvalue()
 
 
 def wallet_actions(course_id, title, student_id, key):
@@ -3676,6 +4058,13 @@ def _wl_set_amount(value):
     st.session_state["wl_amount"] = float(value)
 
 
+def _wl_need_funds(price, bal, title):
+    st.session_state["wallet_need"] = max(float(price) - float(bal), 0)
+    st.session_state["wallet_for"] = title
+    st.session_state.page = "Wallet"
+    st.rerun()
+
+
 def student_wallet_screen():
     user = current_user()
     student = get_student(user["id"])
@@ -3685,15 +4074,24 @@ def student_wallet_screen():
         st.warning("Complete your profile first.")
         return
     sid = int(student["id"])
+    frozen = wallet_frozen(sid)
     bal, waiting = wallet_balance(sid), wallet_pending(sid)
+    topped, spent, earned = wallet_stats(sid)
     wait_html = f'<div class="wl-wait">EGP {waiting:,.0f} waiting for admin approval</div>' if waiting else ""
     md(f"""
     <div class="wl-hero">
     <div class="wl-k">Available balance</div>
     <div class="wl-bal">EGP {bal:,.0f}</div>
     {wait_html}
+    <div class="wl-stats">
+    <div><b>EGP {topped:,.0f}</b><span>Added so far</span></div>
+    <div><b>EGP {spent:,.0f}</b><span>Spent this month</span></div>
+    <div><b>EGP {earned:,.0f}</b><span>Bonus and cashback</span></div>
+    </div>
     </div>
     """)
+    if frozen:
+        st.error("Your wallet is frozen. Please contact the admin.")
 
     need = st.session_state.get("wallet_need")
     if need:
@@ -3704,63 +4102,169 @@ def student_wallet_screen():
         st.info(f"You need EGP {float(need):,.0f} more to subscribe to \u201c{st.session_state.get('wallet_for', 'this training')}\u201d.")
     st.session_state.setdefault("wl_amount", 200.0)
 
-    left, right = st.columns([1.25, 1], gap="large")
-    with left:
-        section_title("Add funds")
-        q = st.columns(4)
-        for col, v in zip(q, (100, 200, 500, 1000)):
-            col.button(f"{v}", key=f"wl_q_{v}", on_click=_wl_set_amount, args=(v,), use_container_width=True)
-        amount = st.number_input("Amount (EGP)", min_value=float(WALLET_MIN_TOPUP), max_value=float(WALLET_MAX_TOPUP),
-                                 step=50.0, key="wl_amount")
-        md(f"""
-        <div class="pay-box">
-        <div class="pay-title">Send the money first</div>
-        <div class="pay-text">Transfer <b>EGP {float(amount):,.0f}</b> to one of the numbers below, then upload the receipt.</div>
-        <div class="pay-row"><span>InstaPay</span><b>{esc(PAYMENT_INSTAPAY)}</b></div>
-        <div class="pay-row"><span>Vodafone Cash</span><b>{esc(PAYMENT_VODAFONE)}</b></div>
-        </div>
-        """)
-        n = st.session_state.get("wl_n", 0)
-        receipt = st.file_uploader("Screenshot of the transfer", type=IMAGE_TYPES, key=f"wl_receipt_{n}")
-        if st.button("Send top-up request", key="wl_send", type="primary", use_container_width=True):
-            ok, msg = request_topup(sid, amount, receipt)
-            if ok:
-                st.session_state.pop("wallet_need", None)
-                st.session_state.pop("wallet_for", None)
-                st.session_state["wl_n"] = n + 1
-                flash(msg)
-                st.rerun()
-            st.error(msg)
-    with right:
-        section_title("How it works")
-        md("""
-        <div class="wl-steps">
-        <div class="wl-step"><b>1</b><span>Send money to InstaPay or Vodafone Cash.</span></div>
-        <div class="wl-step"><b>2</b><span>Upload the receipt. The admin checks it and adds the money to your wallet.</span></div>
-        <div class="wl-step"><b>3</b><span>Subscribe to any training with one tap. No receipt needed again.</span></div>
-        </div>
-        """)
+    tab_add, tab_sub, tab_inv, tab_hist = st.tabs(["Add funds", "Subscribe", "Invite friends", "History"])
 
-    spacer(8)
-    section_title("History")
-    rows = read("SELECT * FROM wallet_tx WHERE student_id=? AND status!='Void' ORDER BY id DESC LIMIT 30", (sid,))
-    if rows.empty:
-        st.caption("Your top-ups and subscriptions will show up here.")
-        return
-    html_rows = []
-    for _, r in rows.iterrows():
-        kind, status = r["kind"], r["status"]
-        label = {"topup": "Top-up", "purchase": f"Subscribed to {r['note'] or 'a training'}",
-                 "refund": r["note"] or "Refund", "adjust": r["note"] or "Adjustment"}.get(kind, kind)
-        sub = {"Pending": "Waiting for approval", "Rejected": "Rejected"}.get(status, "")
-        when = str(r["created_at"] or "")[:10]
-        amt = float(r["amount"] or 0)
-        cls = "mut" if status != "Approved" else ("pos" if amt > 0 else "neg")
-        sign = "+" if amt > 0 else "-"
-        html_rows.append(
-            f'<div class="wl-row"><div class="wl-lab"><b>{esc(label)}</b><span>{esc(when)}{("  \u2022  " + sub) if sub else ""}</span></div>'
-            f'<div class="wl-amt {cls}">{sign}{abs(amt):,.0f} EGP</div></div>')
-    md('<div class="wl-list">' + "".join(html_rows) + "</div>")
+    with tab_add:
+        left, right = st.columns([1.25, 1], gap="large")
+        with left:
+            q = st.columns(4)
+            for col, v in zip(q, (100, 200, 500, 1000)):
+                col.button(f"{v}", key=f"wl_q_{v}", on_click=_wl_set_amount, args=(v,), use_container_width=True)
+            amount = st.number_input("Amount (EGP)", min_value=float(WALLET_MIN_TOPUP), max_value=float(WALLET_MAX_TOPUP),
+                                     step=50.0, key="wl_amount")
+            pct, bonus = topup_bonus(amount)
+            if bonus > 0:
+                md(f'<div class="wl-bonus">You will get <b>EGP {bonus:,.0f} extra</b> (+{pct:g}%) with this top-up.</div>')
+            md(f"""
+            <div class="pay-box">
+            <div class="pay-title">Send the money first</div>
+            <div class="pay-text">Transfer <b>EGP {float(amount):,.0f}</b> to one of the numbers below, then enter the reference number and upload the receipt.</div>
+            <div class="pay-row"><span>InstaPay</span><b>{esc(PAYMENT_INSTAPAY)}</b></div>
+            <div class="pay-row"><span>Vodafone Cash</span><b>{esc(PAYMENT_VODAFONE)}</b></div>
+            </div>
+            """)
+            n = st.session_state.get("wl_n", 0)
+            reference = st.text_input("Transfer reference number", key=f"wl_ref_{n}", placeholder="The number shown on your transfer receipt")
+            receipt = st.file_uploader("Screenshot of the transfer", type=IMAGE_TYPES, key=f"wl_receipt_{n}")
+            if st.button("Send top-up request", key="wl_send", type="primary", use_container_width=True, disabled=frozen):
+                ok, msg = request_topup(sid, amount, receipt, reference)
+                if ok:
+                    st.session_state.pop("wallet_need", None)
+                    st.session_state.pop("wallet_for", None)
+                    st.session_state["wl_n"] = n + 1
+                    flash(msg)
+                    st.rerun()
+                st.error(msg)
+        with right:
+            section_title("How it works")
+            md("""
+            <div class="wl-steps">
+            <div class="wl-step"><b>1</b><span>Send money to InstaPay or Vodafone Cash.</span></div>
+            <div class="wl-step"><b>2</b><span>Enter the reference number and upload the receipt. The admin checks it and adds the money to your wallet.</span></div>
+            <div class="wl-step"><b>3</b><span>Subscribe to any training with one tap. No receipt needed again.</span></div>
+            </div>
+            """)
+            tiers = read("SELECT min_amount, percent FROM wallet_bonus WHERE active=1 ORDER BY min_amount")
+            if not tiers.empty:
+                spacer(8)
+                section_title("Top-up bonuses")
+                lines = "".join(f'<div class="wl-tier"><span>EGP {float(t.min_amount):,.0f} or more</span><b>+{float(t.percent):g}%</b></div>'
+                                for t in tiers.itertuples())
+                md(f'<div class="wl-tiers">{lines}</div>')
+            cb = wl_get("cashback_percent", 0)
+            if cb > 0:
+                md(f'<div class="wl-bonus">You get <b>{cb:g}% cashback</b> on every subscription from your wallet.</div>')
+
+    with tab_sub:
+        bundles = read("SELECT * FROM bundles WHERE active=1 ORDER BY id DESC")
+        if not bundles.empty:
+            section_title("Bundles")
+            for b_ in bundles.itertuples():
+                items = bundle_items_df(int(b_.id))
+                if items.empty:
+                    continue
+                listed = sum(float(_effective_price_for(int(i))) for i in items["id"])
+                with st.container(border=True):
+                    c1, c2 = st.columns([3, 1.4], vertical_alignment="center")
+                    with c1:
+                        st.markdown(f"**{b_.name}**")
+                        st.caption("  \u2022  ".join(items["title"].astype(str)))
+                        md(f'<div class="wl-bprice"><b>EGP {float(b_.price):,.0f}</b>'
+                           + (f'<span>instead of EGP {listed:,.0f}</span>' if listed > float(b_.price) else "") + "</div>")
+                    with c2:
+                        if bal >= float(b_.price):
+                            if st.button("Buy bundle", key=f"bundle_{int(b_.id)}", type="primary", use_container_width=True, disabled=frozen):
+                                ok, msg = bundle_checkout(sid, int(b_.id))
+                                if ok:
+                                    st.session_state["_toast_msg"] = msg
+                                    st.rerun()
+                                st.error(msg)
+                        elif st.button("Add funds", key=f"bundle_add_{int(b_.id)}", use_container_width=True):
+                            _wl_need_funds(float(b_.price), bal, b_.name)
+            spacer(8)
+        section_title("Pick several trainings")
+        mine = student_enrollment_map(sid)
+        online = list_trainings(mode="Online")
+        options = {}
+        if not online.empty:
+            for _, c in online.iterrows():
+                cid = int(c["id"])
+                if mine.get(cid) in ("Accepted", "Refunded"):
+                    continue
+                price = wallet_net_price_safe(cid, sid)
+                if price > 0:
+                    options[cid] = (str(c["title"]), price)
+        if not options:
+            st.caption("No paid trainings are available to add right now.")
+        else:
+            picked = st.multiselect("Trainings", list(options.keys()), key="wl_cart",
+                                    format_func=lambda k: f"{options[k][0]}  -  EGP {options[k][1]:,.0f}")
+            total = sum(options[k][1] for k in picked)
+            if picked:
+                md(f'<div class="wl-bprice"><b>Total EGP {total:,.0f}</b><span>Your balance: EGP {bal:,.0f}</span></div>')
+                if bal >= total:
+                    if st.button(f"Pay EGP {total:,.0f} from wallet", key="wl_cart_pay", type="primary",
+                                 use_container_width=True, disabled=frozen):
+                        ok, msg = wallet_checkout(sid, [(k, options[k][1]) for k in picked])
+                        if ok:
+                            st.session_state["_toast_msg"] = msg
+                            st.session_state.pop("wl_cart", None)
+                            st.rerun()
+                        st.error(msg)
+                elif st.button("Add funds", key="wl_cart_add", use_container_width=True):
+                    _wl_need_funds(total, bal, "your selection")
+
+    with tab_inv:
+        code = ref_code_for(sid)
+        bonus_amt = wl_get("referral_bonus", 50)
+        got = one("SELECT COUNT(*) AS c, COALESCE(SUM(CASE WHEN status='Rewarded' THEN 1 ELSE 0 END),0) AS r FROM referrals WHERE referrer_student_id=?", (sid,))
+        md(f"""
+        <div class="wl-invite">
+        <div class="wl-k">Your invite code</div>
+        <div class="wl-code">{esc(code)}</div>
+        <div class="wl-inv-text">Share it with a friend. When they sign up with it and their first top-up is approved, you both get <b>EGP {bonus_amt:,.0f}</b> in your wallets.</div>
+        </div>
+        """)
+        st.caption(f"Friends who joined: {int(got['c'] or 0)}  \u2022  Rewards earned: {int(got['r'] or 0)}")
+        has_ref = one("SELECT id FROM referrals WHERE referred_user_id=?", (int(user["id"]),))
+        if not has_ref:
+            with st.form("wl_invite_form", clear_on_submit=True):
+                typed = st.text_input("Did a friend invite you? Enter their code", placeholder="GC3EF")
+                go = st.form_submit_button("Apply code", use_container_width=True)
+            if go:
+                ok, msg = apply_invite_code(int(user["id"]), typed)
+                (st.success if ok else st.error)(msg)
+
+    with tab_hist:
+        rows = read("SELECT * FROM wallet_tx WHERE student_id=? AND status!='Void' ORDER BY id DESC LIMIT 30", (sid,))
+        if rows.empty:
+            st.caption("Your top-ups and subscriptions will show up here.")
+            return
+        html_rows = []
+        for _, r in rows.iterrows():
+            kind, status = r["kind"], r["status"]
+            label = {"topup": "Top-up", "purchase": f"Subscribed to {r['note'] or 'a training'}",
+                     "refund": r["note"] or "Refund", "adjust": r["note"] or "Adjustment",
+                     "bonus": r["note"] or "Bonus", "cashback": r["note"] or "Cashback",
+                     "referral": r["note"] or "Invite bonus"}.get(kind, kind)
+            sub = {"Pending": "Waiting for approval", "Rejected": "Rejected" + (f": {r['note']}" if r["note"] else "")}.get(status, "")
+            when = str(r["created_at"] or "")[:10]
+            amt = float(r["amount"] or 0)
+            cls = "mut" if status != "Approved" else ("pos" if amt > 0 else "neg")
+            sign = "+" if amt > 0 else "-"
+            html_rows.append(
+                f'<div class="wl-row"><div class="wl-lab"><b>{esc(label)}</b><span>{esc(when)}{("  \u2022  " + esc(sub)) if sub else ""}</span></div>'
+                f'<div class="wl-amt {cls}">{sign}{abs(amt):,.0f} EGP</div></div>')
+        md('<div class="wl-list">' + "".join(html_rows) + "</div>")
+        buys = rows[(rows["kind"] == "purchase") & (rows["status"] == "Approved")].head(8)
+        if not buys.empty and st.toggle("Show my payment receipts", key="wl_show_inv"):
+            for _, r in buys.iterrows():
+                title = str(r["note"] or "Training")
+                pdf = make_invoice_pdf(str(user.get("name") or "Student"), title, abs(float(r["amount"])),
+                                       str(r["created_at"] or "")[:10], f"W{int(r['id']):05d}")
+                st.download_button(f"Receipt: {title[:50]}  -  EGP {abs(float(r['amount'])):,.0f}", pdf,
+                                   file_name=f"receipt-W{int(r['id']):05d}.pdf", mime="application/pdf",
+                                   key=f"inv_{int(r['id'])}", use_container_width=True)
 
 
 def access_message(status):
@@ -5260,7 +5764,7 @@ def doctor_photos_ui(doctor_id, key):
                 flash("Photo updated.")
                 st.rerun()
             else:
-                st.error("That image could not be read. Try a PNG or JPG file.")
+                st.error(st.session_state.pop("_receipt_err", None) or "That image could not be read. Try a PNG or JPG file.")
         if doc["photo_path"] and b2.button("Remove photo", key=f"dp_rm_{key}", use_container_width=True):
             write("UPDATE doctors SET photo_path=NULL WHERE id=?", (doctor_id,))
             delete_media(doc["photo_path"])
@@ -7103,7 +7607,7 @@ def admin_ads_screen():
             else:
                 image_path = save_image_file(image, "ads", 1600)
                 if not image_path:
-                    st.error("That image could not be read. Try a PNG or JPG file.")
+                    st.error(st.session_state.pop("_receipt_err", None) or "That image could not be read. Try a PNG or JPG file.")
                 else:
                     placement = next(k for k, v in PLACEMENTS.items() if v == placement_label)
                     target_doctor = doctor_id if by_doctor else 0
@@ -7956,6 +8460,13 @@ def show_splash():
 
 def show_auth_welcome(user):
     """جملة ترحيب بعد تسجيل الدخول، وجملة تانية بعد إنشاء الحساب."""
+    if (user or {}).get("role") == "student":
+        try:
+            _sid_n = my_student_id()
+            if _sid_n:
+                wallet_nudge(_sid_n, int(user["id"]))
+        except Exception:
+            pass
     _tm = st.session_state.pop("_toast_msg", None)
     if _tm and hasattr(st, "toast"):
         st.toast(_tm, icon="\u2705")
@@ -8069,6 +8580,10 @@ def notifications_screen():
                 if n["course_id"] and st.button("Open", key=f"notif_open_{nid}", use_container_width=True):
                     write("UPDATE notifications SET is_read=1 WHERE user_id=?", (user["id"],))
                     open_training(int(n["course_id"]), int(n["video_id"]) if n["video_id"] else None)
+                elif user.get("role") == "admin" and "wallet top-up" in str(n["message"]).lower():
+                    if st.button("Review", key=f"notif_wl_{nid}", use_container_width=True):
+                        write("UPDATE notifications SET is_read=1 WHERE user_id=?", (user["id"],))
+                        open_page("Wallet")
     write("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0", (user["id"],))
 
 
@@ -8117,19 +8632,26 @@ def admin_payments_screen():
                             st.error(msg)
 
 
+REJECT_REASONS = ["The receipt is not clear", "The amount does not match the transfer",
+                  "We could not find this transfer", "This receipt was already used", "Other (write below)"]
+
+
 @admin_only
 def admin_wallet_screen():
-    page_header("Wallet", "Check top-up transfers, add the money to students' wallets, and fix balances.")
+    page_header("Wallet", "Check top-up transfers, manage offers, balances and limits.")
     show_flash()
     held = float(one("SELECT COALESCE(SUM(amount),0) AS b FROM wallet_tx WHERE status='Approved'")["b"] or 0)
     wt = one("SELECT COUNT(*) AS c, COALESCE(SUM(amount),0) AS s FROM wallet_tx WHERE kind='topup' AND status='Pending'")
-    m1, m2 = st.columns(2)
+    m1, m2, m3 = st.columns(3)
     with m1:
         metric_card("Held in wallets (EGP)", f"{held:,.0f}")
     with m2:
         metric_card("Top-ups waiting", int(wt["c"] or 0))
+    with m3:
+        metric_card("Waiting amount (EGP)", f"{float(wt['s'] or 0):,.0f}")
     spacer(6)
-    tab_top, tab_bal = st.tabs(["Top-ups", "Balances"])
+    tab_top, tab_bal, tab_led, tab_off, tab_lim = st.tabs(["Top-ups", "Balances", "Ledger", "Offers", "Limits"])
+    big = wl_get("big_topup_flag", 2000)
 
     with tab_top:
         status_f = st.selectbox("Show", ["Pending", "Approved", "Rejected"], key="wl_status")
@@ -8140,8 +8662,10 @@ def admin_wallet_screen():
             empty_state("No top-ups", "Top-up requests with a receipt will appear here.")
         for _, w in rows.iterrows():
             tid_ = int(w["id"])
+            first = int(one("SELECT COUNT(*) AS c FROM wallet_tx WHERE student_id=? AND kind='topup' AND status='Approved'",
+                            (int(w["student_id"]),))["c"] or 0) == 0
             with st.container(border=True):
-                c1, c2 = st.columns([1.3, 1])
+                c1, c2 = st.columns([1, 1.6])
                 with c1:
                     rp = receipt_file(w["receipt_path"])
                     if rp:
@@ -8151,42 +8675,56 @@ def admin_wallet_screen():
                 with c2:
                     st.markdown(f"### {w['sname']}")
                     st.caption(f"{w['semail']}  \u2022  {str(w['created_at'] or '')[:16].replace('T', ' ')}")
-                    md(f'<div style="font-size:26px;font-weight:800;margin:8px 0;">EGP {float(w["amount"]):,.0f}</div>')
-                    md(status_badge({"Approved": "Accepted"}.get(status_f, status_f)))
+                    md(f'<div style="font-size:26px;font-weight:800;margin:6px 0;">EGP {float(w["amount"]):,.0f}</div>')
+                    st.caption(f"Reference: {w['reference'] or 'not written'}")
+                    flags = []
+                    if big > 0 and float(w["amount"]) >= big:
+                        flags.append("Large amount, check carefully")
+                    if first and status_f == "Pending":
+                        flags.append("First top-up for this student")
+                    for f in flags:
+                        md(f'<div class="wl-flag">{esc(f)}</div>')
                     if status_f == "Pending":
                         amt = st.number_input("Amount to add (EGP)", min_value=0.0, value=float(w["amount"]), step=50.0,
                                               key=f"wl_amt_{tid_}")
-                        note = st.text_input("Note to the student (optional)", key=f"wl_note_{tid_}")
+                        pct, bonus = topup_bonus(amt)
+                        if bonus > 0:
+                            st.caption(f"Bonus on approval: EGP {bonus:,.0f} (+{pct:g}%)")
+                        reason = st.selectbox("If you reject, the reason", REJECT_REASONS, key=f"wl_reason_{tid_}")
+                        extra = st.text_input("Note (optional)", key=f"wl_note_{tid_}")
                         b1, b2 = st.columns(2)
-                        if b1.button("Approve", key=f"wl_ok_{tid_}", use_container_width=True):
-                            ok, msg = decide_topup(tid_, True, amt, note)
+                        if b1.button("Approve", key=f"wl_ok_{tid_}", type="primary", use_container_width=True):
+                            ok, msg = decide_topup(tid_, True, amt, extra)
                             flash(msg)
                             st.rerun()
                         if b2.button("Reject", key=f"wl_no_{tid_}", use_container_width=True):
-                            ok, msg = decide_topup(tid_, False, None, note)
+                            text = extra.strip() if reason.startswith("Other") else (reason + (f". {extra.strip()}" if extra.strip() else ""))
+                            ok, msg = decide_topup(tid_, False, None, text)
                             flash(msg)
                             st.rerun()
-                    elif w["note"]:
-                        st.caption(f"Note: {w['note']}")
+                    else:
+                        md(status_badge({"Approved": "Accepted"}.get(status_f, status_f)))
+                        if w["note"]:
+                            st.caption(f"Note: {w['note']}")
 
     with tab_bal:
-        bal_df = read("""SELECT s.id, s.name, s.email, COALESCE(SUM(CASE WHEN w.status='Approved' THEN w.amount END), 0) AS balance
+        bal_df = read("""SELECT s.id, s.name, s.email, COALESCE(s.wallet_frozen, 0) AS frozen,
+                                COALESCE(SUM(CASE WHEN w.status='Approved' THEN w.amount END), 0) AS balance
                          FROM students s LEFT JOIN wallet_tx w ON w.student_id = s.id
                          GROUP BY s.id ORDER BY balance DESC, s.name""")
-        with_money = bal_df[bal_df["balance"] > 0] if not bal_df.empty else bal_df
+        with_money = bal_df[(bal_df["balance"] > 0) | (bal_df["frozen"] > 0)] if not bal_df.empty else bal_df
         if with_money.empty:
             st.caption("No student has a balance yet.")
         else:
-            view = with_money[["name", "email", "balance"]].copy()
+            view = with_money[["name", "email", "balance", "frozen"]].copy()
             view["balance"] = view["balance"].round().astype(int)
-            view.columns = ["Student", "Email", "Balance (EGP)"]
+            view["frozen"] = view["frozen"].apply(lambda x: "Frozen" if x else "")
+            view.columns = ["Student", "Email", "Balance (EGP)", "Status"]
             st.dataframe(view, use_container_width=True, hide_index=True)
         spacer(6)
-        section_title("Adjust a balance")
-        if bal_df.empty:
-            st.caption("No students yet.")
-        else:
+        if not bal_df.empty:
             labels = {int(r["id"]): f"{r['name']} ({r['email']})" for _, r in bal_df.iterrows()}
+            section_title("Adjust a balance")
             with st.form("wl_adjust_form", clear_on_submit=True):
                 who = st.selectbox("Student", list(labels.keys()), format_func=lambda k: labels[k])
                 a1, a2 = st.columns([1, 2])
@@ -8199,6 +8737,129 @@ def admin_wallet_screen():
                     flash(msg)
                     st.rerun()
                 st.error(msg)
+            spacer(6)
+            section_title("Freeze a wallet")
+            fz = st.selectbox("Student", list(labels.keys()), format_func=lambda k: labels[k], key="wl_fz_who")
+            is_fz = wallet_frozen(int(fz))
+            st.caption("A frozen wallet cannot receive top-ups or pay for trainings." if not is_fz else "This wallet is frozen right now.")
+            if st.button("Unfreeze this wallet" if is_fz else "Freeze this wallet", key="wl_fz_btn", use_container_width=True):
+                set_wallet_frozen(int(fz), not is_fz)
+                flash("Wallet unfrozen." if is_fz else "Wallet frozen.")
+                st.rerun()
+
+    with tab_led:
+        f1, f2 = st.columns([1, 2])
+        kinds = f1.multiselect("Type", ["topup", "purchase", "bonus", "cashback", "referral", "refund", "adjust"],
+                               default=["topup", "purchase", "bonus", "cashback", "referral", "refund", "adjust"], key="wl_led_kinds")
+        who_q = f2.text_input("Student name or email", key="wl_led_q")
+        led = read("""SELECT w.id, w.created_at, s.name AS student, s.email, w.kind, w.status, w.amount, w.reference, w.note, w.decided_by
+                      FROM wallet_tx w JOIN students s ON s.id = w.student_id ORDER BY w.id DESC LIMIT 2000""")
+        if not led.empty:
+            if kinds:
+                led = led[led["kind"].isin(kinds)]
+            if who_q.strip():
+                q = who_q.strip().lower()
+                led = led[led["student"].fillna("").str.lower().str.contains(q, regex=False)
+                          | led["email"].fillna("").str.lower().str.contains(q, regex=False)]
+        if led.empty:
+            st.caption("No movements yet.")
+        else:
+            ok_rows = led[led["status"] == "Approved"]
+            t1, t2, t3 = st.columns(3)
+            t1.metric("Added by students", f"{ok_rows[ok_rows['kind'] == 'topup']['amount'].sum():,.0f}")
+            t2.metric("Spent on trainings", f"{-ok_rows[ok_rows['kind'] == 'purchase']['amount'].sum():,.0f}")
+            t3.metric("Given as offers", f"{ok_rows[ok_rows['kind'].isin(['bonus', 'cashback', 'referral'])]['amount'].sum():,.0f}")
+            show = led.copy()
+            show["created_at"] = show["created_at"].fillna("").astype(str).str[:16].str.replace("T", " ")
+            show.columns = ["ID", "Date", "Student", "Email", "Type", "Status", "Amount (EGP)", "Reference", "Note", "By"]
+            st.dataframe(show, use_container_width=True, hide_index=True)
+            st.download_button("Download as CSV", show.to_csv(index=False).encode("utf-8-sig"),
+                               file_name=f"wallet-ledger-{date.today().isoformat()}.csv", mime="text/csv",
+                               key="wl_led_csv", use_container_width=True)
+
+    with tab_off:
+        section_title("Top-up bonus")
+        st.caption("A student who tops up at least the amount gets the percentage as extra balance. The highest matching tier applies.")
+        with st.form("wl_bonus_form", clear_on_submit=True):
+            b1, b2 = st.columns(2)
+            min_a = b1.number_input("Top-up of at least (EGP)", min_value=50.0, value=500.0, step=50.0)
+            pc = b2.number_input("Bonus %", min_value=1.0, max_value=100.0, value=5.0, step=1.0)
+            add_b = st.form_submit_button("Add tier", use_container_width=True)
+        if add_b:
+            write("INSERT INTO wallet_bonus (min_amount, percent, active) VALUES (?,?,1)", (min_a, pc))
+            flash("Bonus tier added.")
+            st.rerun()
+        tiers = read("SELECT * FROM wallet_bonus ORDER BY min_amount")
+        for t in tiers.itertuples():
+            r1, r2, r3 = st.columns([3, 1, 1], vertical_alignment="center")
+            r1.markdown(f"**EGP {float(t.min_amount):,.0f}+**  \u2192  +{float(t.percent):g}%" + ("" if t.active else "  (off)"))
+            if r2.button("Turn off" if t.active else "Turn on", key=f"wl_bt_{int(t.id)}", use_container_width=True):
+                write("UPDATE wallet_bonus SET active=? WHERE id=?", (0 if t.active else 1, int(t.id)))
+                st.rerun()
+            if r3.button("Delete", key=f"wl_bd_{int(t.id)}", use_container_width=True):
+                write("DELETE FROM wallet_bonus WHERE id=?", (int(t.id),))
+                st.rerun()
+        spacer(8)
+        section_title("Cashback and invites")
+        o1, o2 = st.columns(2)
+        cb = o1.number_input("Cashback % on every wallet subscription (0 = off)", min_value=0.0, max_value=50.0,
+                             value=float(wl_get("cashback_percent", 0)), step=1.0, key="wl_cb")
+        rb = o2.number_input("Invite bonus for each friend (EGP, 0 = off)", min_value=0.0, max_value=5000.0,
+                             value=float(wl_get("referral_bonus", 50)), step=10.0, key="wl_rb")
+        if st.button("Save offers", key="wl_save_offers", use_container_width=True):
+            wl_set("cashback_percent", cb)
+            wl_set("referral_bonus", rb)
+            flash("Offers saved.")
+            st.rerun()
+        spacer(8)
+        section_title("Bundles")
+        st.caption("Sell several trainings together for one lower price.")
+        online = list_trainings(mode="Online")
+        if online.empty:
+            st.caption("Add online trainings first.")
+        else:
+            opts = {int(r["id"]): f"{r['title']}  (EGP {float(r['price'] or 0):,.0f})" for _, r in online.iterrows()}
+            with st.form("wl_bundle_form", clear_on_submit=True):
+                bn = st.text_input("Bundle name", placeholder="Data Science starter pack")
+                picks = st.multiselect("Trainings in the bundle", list(opts.keys()), format_func=lambda k: opts[k])
+                bp = st.number_input("Bundle price (EGP)", min_value=1.0, value=500.0, step=50.0)
+                add_bundle = st.form_submit_button("Create bundle", use_container_width=True)
+            if add_bundle:
+                if not bn.strip() or len(picks) < 2:
+                    st.error("Write a name and pick at least two trainings.")
+                else:
+                    bid = write("INSERT INTO bundles (name, price, active, created_at) VALUES (?,?,1,?)",
+                                (bn.strip(), bp, datetime.now().isoformat()))
+                    for cid in picks:
+                        write("INSERT INTO bundle_items (bundle_id, course_id) VALUES (?,?)", (bid, int(cid)))
+                    flash("Bundle created.")
+                    st.rerun()
+        for b_ in read("SELECT * FROM bundles ORDER BY id DESC").itertuples():
+            items = bundle_items_df(int(b_.id))
+            with st.container(border=True):
+                c1, c2, c3 = st.columns([3, 1, 1], vertical_alignment="center")
+                c1.markdown(f"**{b_.name}**  \u2022  EGP {float(b_.price):,.0f}" + ("" if b_.active else "  (off)"))
+                c1.caption("  \u2022  ".join(items["title"].astype(str)) if not items.empty else "No trainings")
+                if c2.button("Turn off" if b_.active else "Turn on", key=f"wl_bn_{int(b_.id)}", use_container_width=True):
+                    write("UPDATE bundles SET active=? WHERE id=?", (0 if b_.active else 1, int(b_.id)))
+                    st.rerun()
+                if c3.button("Delete", key=f"wl_bx_{int(b_.id)}", use_container_width=True):
+                    write("DELETE FROM bundle_items WHERE bundle_id=?", (int(b_.id),))
+                    write("DELETE FROM bundles WHERE id=?", (int(b_.id),))
+                    st.rerun()
+
+    with tab_lim:
+        l1, l2 = st.columns(2)
+        daily = l1.number_input("Daily top-up limit per student (EGP, 0 = no limit)", min_value=0.0, max_value=200000.0,
+                                value=float(wl_get("daily_topup_limit", 10000)), step=500.0, key="wl_daily")
+        flag = l2.number_input("Flag top-ups of at least (EGP, 0 = off)", min_value=0.0, max_value=200000.0,
+                               value=float(wl_get("big_topup_flag", 2000)), step=500.0, key="wl_flag")
+        if st.button("Save limits", key="wl_save_limits", use_container_width=True):
+            wl_set("daily_topup_limit", daily)
+            wl_set("big_topup_flag", flag)
+            flash("Limits saved.")
+            st.rerun()
+        st.caption("Every top-up needs a unique reference number, and the same receipt image cannot be used twice.")
 
 
 @admin_only
@@ -8306,7 +8967,7 @@ def admin_backup_screen():
         st.success(f"Backup ready: {len(data) / 1_048_576:.1f} MB")
         st.download_button("Download backup (.zip)", data, st.session_state.get("_backup_name", "backup.zip"),
                            "application/zip", use_container_width=True)
-    st.caption("Keep the backup somewhere safe. To restore, put the files back next to main.py.")
+    st.caption("Keep the backup somewhere safe. To restore: stop the app, delete talentiq.db-wal and talentiq.db-shm if they exist, then put the files back next to main.py.")
 
 
 def setup_pwa():
@@ -11032,7 +11693,7 @@ def student_installments_ui(student):
                         _ns["notify"](uid, f"{student['name']} sent the second payment receipt for \u201c{r['title']}\u201d.")
                     st.rerun()
                 else:
-                    st.error("That image could not be read. Try a PNG or JPG file.")
+                    st.error(st.session_state.pop("_receipt_err", None) or "That image could not be read. Try a PNG or JPG file.")
 
 
 def student_refund_ui(student):
