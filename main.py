@@ -66,7 +66,7 @@ def _cached_favicon():
 
 
 st.set_page_config(
-    page_title="G CODE",
+    page_title="G-CODE",
     page_icon=_cached_favicon(),
     layout="wide",
     initial_sidebar_state="expanded",
@@ -94,8 +94,8 @@ def _read_admin_code():
 
 ADMIN_CODE = "tohamy2005"   # كود الأدمن الموحد
 # أرقام استقبال الفلوس (بتظهر للطالب بعد ما يعمل طلب لتدريب مدفوع). غيّرهم لأرقامك.
-PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01124564120")
-PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01055204766")
+PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01XXXXXXXXX")
+PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01XXXXXXXXX")
 ADMIN_EMAIL = "admin@gcode.local"   # حساب الأدمن الداخلي (محجوز، مش بيتسجل بيه حد)
 ADMIN_MAX_ATTEMPTS = 5
 ADMIN_LOCK_SECONDS = 60
@@ -677,7 +677,7 @@ def google_role_screen(identity):
         <div style="font-size:12px;color:#A78BFA;">Signed in with Google</div>
         <div style="font-size:26px;font-weight:800;color:white;margin-top:10px;">One last step</div>
         <div style="color:#A69DB8;font-size:13px;margin-top:10px;line-height:1.8;">
-        Hi {esc(identity["name"])}, how will you use G CODE?<br>{esc(identity["email"])}</div>
+        Hi {esc(identity["name"])}, how will you use G-CODE?<br>{esc(identity["email"])}</div>
         </div>
         """)
         spacer(12)
@@ -1616,7 +1616,7 @@ def empty_state(title, description):
 
 def welcome_banner(name, subtitle):
     now = datetime.now()
-    greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+    greet = "Good morning" if now.hour < 12 else "Good after noon" if now.hour < 18 else "Good evening"
     md(f"""
     <div class="welcome-banner fade-in">
     <h2>{greet}, {esc(name)}!</h2>
@@ -2407,6 +2407,19 @@ html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label:has(inpu
 html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label:hover { border-color: #A78BFA; }
 @media (max-width: 900px) { .auth-hero { min-height: 0; padding: 30px 24px; } .ah-steps { display: none; } }
 
+/* ===== شاشة إنشاء الحساب: الخطوات ===== */
+.reg-steps { display: flex; align-items: center; gap: 10px; margin: 2px 0 16px; }
+.reg-step { display: flex; align-items: center; gap: 8px; font-size: 12.5px; opacity: 0.55; white-space: nowrap; }
+.reg-step i { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 700 11.5px 'Sora', 'Inter', sans-serif; font-style: normal;
+    border: 1.5px solid rgba(167,139,250,0.55); box-sizing: border-box; }
+.reg-step.on { opacity: 1; font-weight: 700; }
+.reg-step.on i { background: linear-gradient(135deg, #7C3AED, #D946EF); border-color: transparent; color: #FFFFFF; }
+.reg-line { flex: 1; min-width: 10px; height: 1.5px; background: rgba(167,139,250,0.25); }
+.reg-note { margin: 2px 0 14px; font-size: 13px; line-height: 1.55; opacity: 0.75; }
+/* عناوين الأونبوردنج بنفس خط الهوية */
+.ob-hero h1, .ob-heading { font-family: 'Sora', 'Inter', 'Cairo', sans-serif !important; }
+.ob-hero h1 { font-size: 32px !important; }
+
 /* رابط See all */
 html body .stApp [class*="st-key-seeall_"] { display: flex; justify-content: flex-end; }
 html body .stApp [class*="st-key-seeall_"] button { width: auto !important; min-height: 34px !important; padding: 0 6px !important; background: transparent !important; border: none !important; box-shadow: none !important; flex-direction: row-reverse; gap: 6px; }
@@ -2418,6 +2431,77 @@ html body .stApp [class*="st-key-seeall_"] button:hover:not(:disabled) p, html b
 @media (max-width: 900px) { .tc-price { text-align: left; } }
 </style>
 """
+
+
+GLASS_PANELS = (
+    ".glass-card", ".metric-card", ".profile-card", ".lock-card", ".pay-box", ".wl-invite", ".ob-preview",
+    '[class*="st-key-ob_pane_"]', '[class*="st-key-res_"]', '[class*="st-key-tfilters"]',
+    'div[data-testid="stMetric"]', 'div[data-testid="stForm"]', '[class*="st-key-topbar"]',
+    ".side-card", ".side-me", ".dh-stat",
+)
+GLASS_LIST = (   # عناصر بتتكرر كتير: بنخفف عليها في وضع lite
+    '[class*="st-key-tcard_"]', 'div[data-testid="stExpander"]', 'div[data-testid="stVerticalBlockBorderWrapper"]',
+)
+
+
+def glass_css(light=False, lite=False):
+    """طبقة الزجاج: خلفية بألوان ناعمة + أسطح شفافة بتعمل blur + حواف لامعة. lite = من غير blur على القوايم المتكررة."""
+    if light:
+        t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.80), rgba(255,255,255,0.52))", border="rgba(109,40,217,0.14)",
+                 edge="inset 0 1px 0 rgba(255,255,255,0.95)", shadow="0 14px 38px rgba(76,29,149,0.10)",
+                 blur="blur(16px) saturate(150%)", hover="rgba(109,40,217,0.32)",
+                 side="linear-gradient(180deg, rgba(255,255,255,0.80), rgba(244,240,255,0.55))",
+                 over="rgba(255,255,255,0.84)", solid="#FFFFFF", sshadow="0 22px 56px rgba(76,29,149,0.14)", oshadow="0 20px 50px rgba(76,29,149,0.16)",
+                 amb="radial-gradient(42vmax 42vmax at 8% 6%, rgba(167,139,250,0.34), transparent 60%),"
+                     "radial-gradient(46vmax 46vmax at 96% 92%, rgba(244,114,182,0.16), transparent 60%),"
+                     "radial-gradient(34vmax 34vmax at 78% 12%, rgba(125,211,252,0.20), transparent 60%),"
+                     "radial-gradient(30vmax 30vmax at 22% 88%, rgba(165,180,252,0.22), transparent 60%)")
+    else:
+        t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.115), rgba(255,255,255,0.04))", border="rgba(255,255,255,0.11)",
+                 edge="inset 0 1px 0 rgba(255,255,255,0.24), inset 0 -1px 0 rgba(0,0,0,0.20)", shadow="0 14px 38px rgba(5,2,16,0.34)",
+                 blur="blur(16px) saturate(165%)", hover="rgba(196,181,253,0.36)",
+                 side="linear-gradient(180deg, rgba(124,82,226,0.24), rgba(22,16,38,0.58))",
+                 over="rgba(26,19,44,0.74)", solid="rgba(30,23,48,0.96)", sshadow="0 22px 56px rgba(5,2,16,0.40)", oshadow="0 20px 50px rgba(5,2,16,0.42)",
+                 amb="radial-gradient(42vmax 42vmax at 8% 6%, rgba(139,92,246,0.30), transparent 60%),"
+                     "radial-gradient(46vmax 46vmax at 96% 92%, rgba(217,70,239,0.17), transparent 60%),"
+                     "radial-gradient(34vmax 34vmax at 78% 12%, rgba(56,189,248,0.10), transparent 60%),"
+                     "radial-gradient(30vmax 30vmax at 22% 88%, rgba(99,102,241,0.16), transparent 60%),"
+                     "radial-gradient(36vmax 26vmax at 58% 40%, rgba(124,58,237,0.22), transparent 62%),"
+                     "radial-gradient(28vmax 22vmax at 88% 30%, rgba(34,211,238,0.10), transparent 62%)")
+    pre = "html body .stApp "
+    blur_sel = ", ".join(pre + x for x in GLASS_PANELS)
+    all_sel = ", ".join(pre + x for x in GLASS_PANELS + GLASS_LIST)
+    list_sel = ", ".join(pre + x for x in GLASS_LIST)
+    hover_sel = ", ".join(pre + x + ":hover" for x in GLASS_PANELS + GLASS_LIST)
+    over = ('html body [data-baseweb="popover"] > div, html body [data-baseweb="popover"] [data-baseweb="menu"], '
+            'html body [data-testid="stToast"], html body [role="dialog"], html body [data-baseweb="tooltip"] > div')
+    css = f"""
+<style>
+/* ===== طبقة الزجاج ===== */
+html body .stApp {{ background: {t['amb']}, var(--background) !important; }}
+html body .stApp section[data-testid="stSidebar"] {{ background: transparent !important; border-right: none !important; }}
+html body .stApp [data-testid="stSidebarContent"] {{
+    background: {t['side']} !important; border: 1px solid {t['border']} !important;
+    box-shadow: {t['edge']}, {t['sshadow']} !important;
+    -webkit-backdrop-filter: blur(26px) saturate(170%) !important; backdrop-filter: blur(26px) saturate(170%) !important; }}
+{blur_sel} {{ background: {t['bg']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['shadow']} !important;
+    -webkit-backdrop-filter: {t['blur']} !important; backdrop-filter: {t['blur']} !important; }}
+{list_sel} {{ background: {t['bg']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['shadow']} !important;
+    {"" if not lite else "backdrop-filter: none !important;"} {"-webkit-backdrop-filter: " + t['blur'] + " !important; backdrop-filter: " + t['blur'] + " !important;" if not lite else ""} }}
+{hover_sel} {{ border-color: {t['hover']} !important; }}
+html body .stApp [class*="st-key-tcard_"]:has(.tc-feat) {{ background: linear-gradient(145deg, rgba(139,92,246,0.26), rgba(217,70,239,0.10)) !important; border-color: rgba(232,121,249,0.45) !important; }}
+{over} {{ background: {t['over']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['oshadow']} !important;
+    -webkit-backdrop-filter: blur(24px) saturate(170%) !important; backdrop-filter: blur(24px) saturate(170%) !important; border-radius: 16px; }}
+html body .stApp .dh-stat {{ background: rgba(255,255,255,0.10) !important; border-color: rgba(255,255,255,0.20) !important; }}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {{
+  {all_sel} {{ background: {t['solid']} !important; }}
+}}
+@media (prefers-reduced-transparency: reduce) {{
+  {all_sel}, html body .stApp [data-testid="stSidebarContent"], {over} {{ background: {t['solid']} !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }}
+}}
+</style>
+"""
+    return css
 
 
 def apply_theme():
@@ -2477,10 +2561,10 @@ def auth_screen():
     with right:
         _logo = logo_src(128)
         if _logo:
-            md(f'<div style="padding:10px 10px 0;"><img class="login-logo" src="{_logo}" alt="G CODE"></div>')
+            md(f'<div style="padding:10px 10px 0;"><img class="login-logo" src="{_logo}" alt="G-CODE"></div>')
         md("""
         <div class="auth-head">
-        <div class="auth-title">Welcome to G CODE</div>
+        <div class="auth-title">Welcome to G-CODE</div>
         <div class="auth-sub">Sign in, or create an account to start learning.</div>
         </div>
         """)
@@ -2540,8 +2624,18 @@ def auth_screen():
 
         # ---------------- إنشاء حساب ----------------
         with tab_register:
-            spacer(10)
+            spacer(6)
+            md("""
+            <div class="reg-steps">
+            <div class="reg-step on"><i>1</i><span>Create account</span></div>
+            <div class="reg-line"></div>
+            <div class="reg-step"><i>2</i><span>Build your profile</span></div>
+            <div class="reg-line"></div>
+            <div class="reg-step"><i>3</i><span>Start learning</span></div>
+            </div>
+            """)
             role = st.radio("I am a", ["Student", "Doctor"], horizontal=True, key="reg_role")
+            md(f'<div class="reg-note">{"Find trainings picked for you, subscribe from your wallet and earn certificates." if role == "Student" else "Publish video playlists with PDF handouts and teach students across the platform."}</div>')
             name = st.text_input("Full name", placeholder="Your full name", key="reg_name")
             email = st.text_input("Email address", placeholder="name@example.com", key="reg_email")
             if email.strip():
@@ -2582,6 +2676,7 @@ def auth_screen():
                         st.rerun()
                     else:
                         st.error(message)
+            st.caption("Already have an account? Open the Sign in tab. After this step we ask a few questions to build your profile.")
 
         # ---------------- الأدمن ----------------
         with tab_admin:
@@ -3299,7 +3394,7 @@ def training_counts_by_track():
 def provider_label(course):
     name = course.get("provider")
     if not name:
-        return "G CODE"
+        return "G-CODE"
     title = course.get("provider_title")
     return f"{title} {name}" if title else str(name)
 
@@ -8246,7 +8341,7 @@ def topbar(user):
 # 12D. SPLASH SCREEN
 # =====================================================
 
-SPLASH_SECONDS = 4.0
+SPLASH_SECONDS = 7.2   # مدة السبلاش الكاملة (فصل الشعار + فصل الجملة)
 
 import random as _random
 
@@ -8258,6 +8353,7 @@ _SPLASH_DOTS = "".join(
 
 SPLASH_HTML = """
 <style>
+@import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&display=swap');
 @property --splashP { syntax: '<integer>'; initial-value: 0; inherits: false; }
 @keyframes spIn { from { opacity: 0; transform: scale(0.5) rotate(-12deg); } to { opacity: 1; transform: none; } }
 @keyframes spUp { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: none; } }
@@ -8275,9 +8371,9 @@ SPLASH_HTML = """
 @keyframes spMsg { 0% { opacity: 0; transform: translateY(10px); } 12%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-10px); } }
 @keyframes spMsgIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes spPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
-@keyframes spOut { 0%, 86% { opacity: 1; visibility: visible; clip-path: circle(150% at 50% 50%); } 100% { opacity: 0.4; visibility: hidden; clip-path: circle(0% at 50% 50%); } }
+@keyframes spOut { 0%, 91% { opacity: 1; visibility: visible; clip-path: circle(150% at 50% 50%); } 100% { opacity: 0.4; visibility: hidden; clip-path: circle(0% at 50% 50%); } }
 .splash { position: fixed; inset: 0; z-index: 1000000; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; cursor: pointer;
-  background: radial-gradient(ellipse at 50% 38%, #3B1D78 0%, #1A0F36 45%, #0A0714 100%); animation: spOut 4s cubic-bezier(0.6, 0, 0.4, 1) forwards; }
+  background: radial-gradient(ellipse at 50% 38%, #3B1D78 0%, #1A0F36 45%, #0A0714 100%); animation: spOut 7.2s cubic-bezier(0.6, 0, 0.4, 1) forwards; }
 .splash-aurora { position: absolute; width: 62vmax; height: 62vmax; border-radius: 50%; pointer-events: none; animation: spDrift 7s ease-in-out infinite alternate; }
 .splash-aurora.a1 { left: -22vmax; top: -26vmax; background: radial-gradient(circle, rgba(124,58,237,0.45), transparent 62%); }
 .splash-aurora.a2 { right: -24vmax; bottom: -28vmax; background: radial-gradient(circle, rgba(192,132,252,0.32), transparent 62%); animation-delay: -3s; animation-direction: alternate-reverse; }
@@ -8321,28 +8417,52 @@ SPLASH_HTML = """
 .splash-msgs span:nth-child(1) { animation: spMsg 1s ease 0.75s both; }
 .splash-msgs span:nth-child(2) { animation: spMsg 1s ease 1.7s both; }
 .splash-msgs span:nth-child(3) { animation: spMsgIn 0.5s ease 2.65s both; color: #E9D5FF; }
+/* ===== فصلين في سبلاش واحدة: الشعار بيصغر وبيكمل للجملة من غير ما يتقفل أي حاجة ===== */
+@keyframes spShrink { from { transform: scale(1) translateY(0); } to { transform: scale(0.55) translateY(-18px); } }
+@keyframes spA1Out { from { opacity: 1; transform: none; filter: blur(0); } to { opacity: 0; transform: translateY(-18px); filter: blur(6px); visibility: hidden; } }
+@keyframes s2Ch { from { opacity: 0; transform: translateY(0.55em) scale(0.7) rotate(-5deg); filter: blur(10px); } to { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes s2Line { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+@keyframes s2Shine { 0%, 25% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
+.sp-logo { position: absolute; left: 50%; top: calc(50% - 120px); width: 170px; height: 170px; margin: -85px 0 0 -85px; transform-origin: 50% 50%; animation: spShrink 0.95s cubic-bezier(0.6, 0, 0.3, 1) 3.3s both; }
+.sp-act1 { position: absolute; left: 0; right: 0; top: calc(50% - 35px); display: flex; flex-direction: column; align-items: center; animation: spA1Out 0.6s ease 3.35s forwards; }
+.sp-act2 { position: absolute; left: 0; right: 0; top: calc(50% - 69px); display: flex; flex-direction: column; align-items: center; text-align: center; font-family: 'Sora', 'Plus Jakarta Sans', 'Inter', 'Cairo', sans-serif; }
+.s2-l1, .s2-l2 { margin: 0; padding: 0 16px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.12; font-size: clamp(34px, 7.2vw, 84px); }
+.s2-l1 { color: #FFFFFF; text-shadow: 0 6px 40px rgba(124,58,237,0.45); }
+.s2-l2 { margin-top: 2px; }
+.s2-l1 .ch { display: inline-block; opacity: 0; animation: s2Ch 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
+.s2-l1 .sp { display: inline-block; width: 0.28em; }
+.s2-l2 .w { display: inline-block; margin: 0 0.12em; opacity: 0; color: transparent; -webkit-text-fill-color: transparent;
+  background: linear-gradient(100deg, #A78BFA 30%, #F9A8D4 46%, #FFFFFF 50%, #F9A8D4 54%, #A78BFA 70%); background-size: 260% 100%;
+  -webkit-background-clip: text; background-clip: text;
+  animation: s2Ch 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.15) both, s2Shine 2.4s ease-in-out infinite; }
+.s2-line { width: 190px; height: 3px; border-radius: 3px; margin-top: 30px; transform-origin: center; opacity: 0;
+  background: linear-gradient(90deg, transparent, #7C3AED 25%, #F0ABFC 50%, #7C3AED 75%, transparent); animation: s2Line 0.9s ease 5.4s both; }
+@media (prefers-reduced-motion: reduce) { .splash { display: none !important; } }
 </style>
 <div class="splash">
 <div class="splash-aurora a1"></div><div class="splash-aurora a2"></div>
 <div class="splash-grid"></div>
 __DOTS__
-<div class="splash-core">
+<div class="sp-logo"><div class="splash-core">
 <div class="splash-orbit"></div>
 <div class="splash-orbit2"><i></i><i></i><i></i></div>
 <div class="splash-ring"></div><div class="splash-ring r2"></div><div class="splash-ring r3"></div>
 <div class="splash-imgwrap">__LOGO__</div>
-</div>
+</div></div>
+<div class="sp-act1">
 <div class="splash-title"><span>G</span><span>&nbsp;</span><span>C</span><span>O</span><span>D</span><span>E</span></div>
 <div class="splash-tag">THE FUTURE OF LEARNING</div>
 <div class="splash-bar"><div></div></div>
 <div class="splash-pct"></div>
 <div class="splash-msgs"><span>Preparing your workspace</span><span>Loading your trainings</span><span>Almost ready</span></div>
 </div>
+<div class="sp-act2">
+<div class="s2-l1">__L1__</div>
+<div class="s2-l2"><span class="w" style="animation-delay:4.8s, 6.3s">Become</span><span class="w" style="animation-delay:5.05s, 6.5s">More.</span></div>
+<div class="s2-line"></div>
+</div>
+</div>
 """.replace("__DOTS__", _SPLASH_DOTS)
-
-
-SPLASH2_SECONDS = 3.8   # مدة السبلاش التانية (Think Beyond. Become More.)
-
 
 def _s2_letters(text, start, step=0.05):
     """كل حرف في span لوحده عشان يظهر بالدور (حركة حرف حرف)."""
@@ -8356,101 +8476,33 @@ def _s2_letters(text, start, step=0.05):
     return "".join(out)
 
 
-_rnd2 = _random.Random(11)
-_S2_DOTS = "".join(
-    f'<i class="s2-dot" style="left:{_rnd2.randint(3, 97)}%;top:{_rnd2.randint(5, 95)}%;'
-    f'animation-delay:{_rnd2.random() * 2.5:.1f}s,{_rnd2.random() * 3:.1f}s"></i>'
-    for _ in range(26))
-
-SPLASH2_HTML = """
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Sora:wght@600;700;800&display=swap');
-@keyframes s2Ch { from { opacity: 0; transform: translateY(0.55em) scale(0.7) rotate(-5deg); filter: blur(10px); } to { opacity: 1; transform: none; filter: blur(0); } }
-@keyframes s2Fade { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes s2Line { from { transform: scaleX(0); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
-@keyframes s2Shine { 0%, 25% { background-position: 130% 0; } 100% { background-position: -130% 0; } }
-@keyframes s2Drift { from { transform: translate3d(-5vw, -3vh, 0) scale(1); } to { transform: translate3d(5vw, 4vh, 0) scale(1.15); } }
-@keyframes s2Twinkle { 0%, 100% { opacity: 0.1; } 50% { opacity: 0.85; } }
-@keyframes s2Float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-12px); } }
-@keyframes s2Spin { to { transform: rotate(360deg); } }
-@keyframes s2Pop { from { opacity: 0; transform: scale(0.5) rotate(-14deg); } to { opacity: 1; transform: none; } }
-@keyframes s2Out { 0%, 86% { opacity: 1; transform: none; visibility: visible; } 100% { opacity: 0; transform: scale(1.05); visibility: hidden; } }
-.splash2 { position: fixed; inset: 0; z-index: 999999; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; overflow: hidden; cursor: pointer;
-  font-family: 'Sora', 'Plus Jakarta Sans', 'Inter', 'Cairo', sans-serif;
-  background: radial-gradient(ellipse at 50% 40%, #351B73 0%, #170D30 48%, #08050F 100%); animation: s2Out 3.8s cubic-bezier(0.5, 0, 0.3, 1) forwards; }
-.s2-aurora { position: absolute; width: 60vmax; height: 60vmax; border-radius: 50%; pointer-events: none; animation: s2Drift 6s ease-in-out infinite alternate; }
-.s2-aurora.a1 { left: -22vmax; top: -26vmax; background: radial-gradient(circle, rgba(124,58,237,0.42), transparent 62%); }
-.s2-aurora.a2 { right: -24vmax; bottom: -28vmax; background: radial-gradient(circle, rgba(244,114,182,0.20), transparent 62%); animation-delay: -2.5s; animation-direction: alternate-reverse; }
-.s2-grid { position: absolute; inset: 0; pointer-events: none; background-size: 56px 56px;
-  background-image: linear-gradient(rgba(167,139,250,0.06) 1px, transparent 1px), linear-gradient(90deg, rgba(167,139,250,0.06) 1px, transparent 1px);
-  -webkit-mask-image: radial-gradient(circle at 50% 45%, #000 0%, transparent 68%); mask-image: radial-gradient(circle at 50% 45%, #000 0%, transparent 68%); }
-.s2-dot { position: absolute; width: 4px; height: 4px; border-radius: 50%; background: #DDD6FE; animation: s2Twinkle 2.6s ease-in-out infinite, s2Float 5s ease-in-out infinite; }
-.s2-logo-wrap { position: relative; width: 92px; height: 92px; display: flex; align-items: center; justify-content: center; animation: s2Pop 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.2) 0.1s both; }
-.s2-ring { position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(from 0deg, transparent 0 55%, #A78BFA 85%, #F5D0FE 100%);
-  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px)); mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1px));
-  animation: s2Spin 2.4s linear infinite; }
-.splash2-logo { position: relative; width: 70px; height: 70px; border-radius: 21px; overflow: hidden; background: linear-gradient(135deg, #7C3AED, #C084FC); }
-.splash2-logo img { width: 100%; height: 100%; display: block; object-fit: cover; }
-.s2-eyebrow { position: relative; margin-top: 26px; display: flex; align-items: center; gap: 14px; color: #C4B5FD; font-size: 12px; font-weight: 600; letter-spacing: 0.55em; text-indent: 0.55em; animation: s2Fade 0.7s ease 0.4s both; }
-.s2-eyebrow::before, .s2-eyebrow::after { content: ""; width: 34px; height: 1px; background: linear-gradient(90deg, transparent, rgba(196,181,253,0.7)); }
-.s2-eyebrow::after { transform: scaleX(-1); }
-.s2-l1, .s2-l2 { position: relative; margin: 0; padding: 0 16px; font-family: inherit; font-weight: 800; letter-spacing: -0.035em; line-height: 1.12; font-size: clamp(36px, 7.4vw, 88px); }
-.s2-l1 { margin-top: 20px; color: #FFFFFF; text-shadow: 0 6px 40px rgba(124,58,237,0.45); }
-.s2-l2 { margin-top: 2px; }
-.s2-l1 .ch { display: inline-block; animation: s2Ch 0.75s cubic-bezier(0.2, 0.9, 0.3, 1.15) both; }
-.s2-l1 .sp { display: inline-block; width: 0.28em; }
-.s2-l2 .w { display: inline-block; margin: 0 0.12em; color: transparent; -webkit-text-fill-color: transparent;
-  background: linear-gradient(100deg, #A78BFA 30%, #F9A8D4 46%, #FFFFFF 50%, #F9A8D4 54%, #A78BFA 70%); background-size: 260% 100%;
-  -webkit-background-clip: text; background-clip: text;
-  animation: s2Ch 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.15) both, s2Shine 2.4s ease-in-out 2.1s infinite; }
-.s2-line { position: relative; width: 190px; height: 3px; border-radius: 3px; margin-top: 34px; transform-origin: center;
-  background: linear-gradient(90deg, transparent, #7C3AED 25%, #F0ABFC 50%, #7C3AED 75%, transparent); animation: s2Line 0.9s ease 1.9s both; }
-@media (prefers-reduced-motion: reduce) { .splash2 { display: none !important; } }
-</style>
-<div class="splash2">
-<div class="s2-aurora a1"></div><div class="s2-aurora a2"></div>
-<div class="s2-grid"></div>
-__DOTS2__
-<div class="s2-logo-wrap"><div class="s2-ring"></div><div class="splash2-logo">__LOGO__</div></div>
-<div class="s2-eyebrow">G CODE</div>
-<h2 class="s2-l1">__L1__</h2>
-<h2 class="s2-l2"><span class="w" style="animation-delay:1.25s, 2.1s">Become</span><span class="w" style="animation-delay:1.5s, 2.3s">More.</span></h2>
-<div class="s2-line"></div>
-</div>
-""".replace("__DOTS2__", _S2_DOTS).replace("__L1__", _s2_letters("Think Beyond.", 0.5))
+SPLASH_HTML = SPLASH_HTML.replace("__L1__", _s2_letters("Think Beyond.", 3.85))
 
 
 def show_splash():
-    """سبلاش أولى (G CODE) وبعدها سبلاش تانية (Think Beyond. Become More.). بتظهر مرة واحدة في الجلسة، والضغط عليها بيقفلها."""
+    """سبلاش واحدة متصلة: الشعار والتحميل ثم الجملة Think Beyond. Become More. وبعدها بس التطبيق يظهر.
+    بتظهر مرة في الجلسة، والضغط عليها بيقفلها."""
     if st.session_state.get("splash_done"):
         return
     st.session_state.splash_done = True
+    total = int(SPLASH_SECONDS * 1000)
+    # التطبيق يفضل مخفي لحد ما السبلاش تخلص (حتى لو الجافاسكربت اتأخر)، وبيظهر لوحده بعدها
+    md(f"""<style>
+    @keyframes spReveal {{ to {{ visibility: visible; }} }}
+    [data-testid="stMain"], [data-testid="stSidebar"], section.main {{ visibility: hidden; animation: spReveal 0.01s linear {SPLASH_SECONDS + 0.4:.1f}s forwards; }}
+    </style>""")
     _logo = logo_src(256)
     _img = f'<img src="{_logo}" alt="">' if _logo else ""
     splash_html = SPLASH_HTML.replace("__LOGO__", _img)
-    splash2_html = SPLASH2_HTML.replace("__LOGO__", _img)
     try:
         import streamlit.components.v1 as components
         page = json.dumps(i18n.tr_html(splash_html) if i18n else splash_html)
-        page2 = json.dumps(i18n.tr_html(splash2_html) if i18n else splash2_html)
-        t1 = int(SPLASH_SECONDS * 1000)
-        t2 = int(SPLASH2_SECONDS * 1000) + 600
-        # السبلاش الأولى في body الصفحة الأساسية (برّه عناصر ستريمليت) عشان تغطي الشاشة كلها،
-        # والتانية بتتحط تحتها قبل ما الأولى تخلص، فتظهر بعد ما الأولى تتقفل (أو لو اتضغط عليها)
         components.html(
             "<script>(function(){try{var P=window.parent;if(P.__gcodeSplash)return;P.__gcodeSplash=true;"
             "var D=P.document,w=D.createElement('div');w.id='gcode-splash-root';w.innerHTML=" + page + ";"
             "D.body.appendChild(w);"
-            "var started=false;"
-            "function second(){if(started)return;started=true;try{"
-            "var s=D.createElement('div');s.id='gcode-splash2-root';s.innerHTML=" + page2 + ";"
-            "D.body.appendChild(s);"
-            "s.addEventListener('click',function(){try{s.remove();}catch(e){}});"
-            "setTimeout(function(){try{s.remove();}catch(e){}}," + str(t2) + ");"
-            "}catch(e){}}"
-            "w.addEventListener('click',function(){try{w.remove();}catch(e){}second();});"
-            "setTimeout(second," + str(t1) + ");"
-            "setTimeout(function(){try{w.remove();}catch(e){}}," + str(t1 + 600) + ");"
+            "w.addEventListener('click',function(){try{w.remove();}catch(e){}});"
+            "setTimeout(function(){try{w.remove();}catch(e){}}," + str(total + 600) + ");"
             "}catch(e){}})();</script>",
             height=1,
         )
@@ -9088,6 +9140,9 @@ def main():
     sidebar_visibility_css()
     load_polish_css()
     load_fixes_css()
+    _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
+    if _gm not in ("0", "off", "false"):
+        md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
     if i18n:
         i18n.render_switch()   # زرار العربي / English + اتجاه RTL
 
