@@ -66,7 +66,7 @@ def _cached_favicon():
 
 
 st.set_page_config(
-    page_title="G-CODE",
+    page_title="G CODE",
     page_icon=_cached_favicon(),
     layout="wide",
     initial_sidebar_state="expanded",
@@ -677,7 +677,7 @@ def google_role_screen(identity):
         <div style="font-size:12px;color:#A78BFA;">Signed in with Google</div>
         <div style="font-size:26px;font-weight:800;color:white;margin-top:10px;">One last step</div>
         <div style="color:#A69DB8;font-size:13px;margin-top:10px;line-height:1.8;">
-        Hi {esc(identity["name"])}, how will you use G-CODE?<br>{esc(identity["email"])}</div>
+        Hi {esc(identity["name"])}, how will you use G CODE?<br>{esc(identity["email"])}</div>
         </div>
         """)
         spacer(12)
@@ -1616,7 +1616,7 @@ def empty_state(title, description):
 
 def welcome_banner(name, subtitle):
     now = datetime.now()
-    greet = "Good morning" if now.hour < 12 else "Good after noon" if now.hour < 18 else "Good evening"
+    greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
     md(f"""
     <div class="welcome-banner fade-in">
     <h2>{greet}, {esc(name)}!</h2>
@@ -2437,37 +2437,48 @@ GLASS_PANELS = (
     ".glass-card", ".metric-card", ".profile-card", ".lock-card", ".pay-box", ".wl-invite", ".ob-preview",
     '[class*="st-key-ob_pane_"]', '[class*="st-key-res_"]', '[class*="st-key-tfilters"]',
     'div[data-testid="stMetric"]', 'div[data-testid="stForm"]', '[class*="st-key-topbar"]',
-    ".side-card", ".side-me", ".dh-stat",
+    ".side-card", ".side-me", ".sw-card", ".dh-stat",
 )
 GLASS_LIST = (   # عناصر بتتكرر كتير: بنخفف عليها في وضع lite
     '[class*="st-key-tcard_"]', 'div[data-testid="stExpander"]', 'div[data-testid="stVerticalBlockBorderWrapper"]',
 )
+# تحبيبة خفيفة بتدّي إحساس الزجاج المثلّج (frosted) بدل اللون الأملس
+GLASS_GRAIN = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E"
+               "%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E"
+               "%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 GRAIN_A 0'/%3E%3C/filter%3E"
+               "%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")")
 
 
 def glass_css(light=False, lite=False):
-    """طبقة الزجاج: خلفية بألوان ناعمة + أسطح شفافة بتعمل blur + حواف لامعة. lite = من غير blur على القوايم المتكررة."""
+    """طبقة الزجاج: خلفية بألوان ناعمة، أسطح شفافة بتعمل blur، لمعة ضوء من الركن، تحبيبة مثلّجة، وحواف لامعة.
+    lite = من غير blur على القوايم المتكررة."""
     if light:
-        t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.80), rgba(255,255,255,0.52))", border="rgba(109,40,217,0.14)",
-                 edge="inset 0 1px 0 rgba(255,255,255,0.95)", shadow="0 14px 38px rgba(76,29,149,0.10)",
-                 blur="blur(16px) saturate(150%)", hover="rgba(109,40,217,0.32)",
-                 side="linear-gradient(180deg, rgba(255,255,255,0.80), rgba(244,240,255,0.55))",
-                 over="rgba(255,255,255,0.84)", solid="#FFFFFF", sshadow="0 22px 56px rgba(76,29,149,0.14)", oshadow="0 20px 50px rgba(76,29,149,0.16)",
-                 amb="radial-gradient(42vmax 42vmax at 8% 6%, rgba(167,139,250,0.34), transparent 60%),"
-                     "radial-gradient(46vmax 46vmax at 96% 92%, rgba(244,114,182,0.16), transparent 60%),"
-                     "radial-gradient(34vmax 34vmax at 78% 12%, rgba(125,211,252,0.20), transparent 60%),"
-                     "radial-gradient(30vmax 30vmax at 22% 88%, rgba(165,180,252,0.22), transparent 60%)")
+        t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.97), rgba(255,255,255,0.86))", border="rgba(15,23,42,0.09)",
+                 edge="inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(15,23,42,0.03)", shadow="0 12px 32px rgba(15,23,42,0.07)",
+                 contact="0 1px 3px rgba(15,23,42,0.06)", blur="blur(18px) saturate(140%)", hover="rgba(99,102,241,0.38)",
+                 sh="0.5", shh="0.8", grain=0.03,
+                 side="linear-gradient(180deg, rgba(255,255,255,0.98), rgba(255,255,255,0.92))",
+                 over="rgba(255,255,255,0.96)", solid="#FFFFFF", sshadow="0 18px 48px rgba(15,23,42,0.10)", oshadow="0 18px 44px rgba(15,23,42,0.14)",
+                 tabs="rgba(15,23,42,0.045)", tab_on="#FFFFFF", chip="rgba(15,23,42,0.05)",
+                 amb="linear-gradient(#FFFFFF, #FFFFFF)")
     else:
-        t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.115), rgba(255,255,255,0.04))", border="rgba(255,255,255,0.11)",
-                 edge="inset 0 1px 0 rgba(255,255,255,0.24), inset 0 -1px 0 rgba(0,0,0,0.20)", shadow="0 14px 38px rgba(5,2,16,0.34)",
-                 blur="blur(16px) saturate(165%)", hover="rgba(196,181,253,0.36)",
-                 side="linear-gradient(180deg, rgba(124,82,226,0.24), rgba(22,16,38,0.58))",
-                 over="rgba(26,19,44,0.74)", solid="rgba(30,23,48,0.96)", sshadow="0 22px 56px rgba(5,2,16,0.40)", oshadow="0 20px 50px rgba(5,2,16,0.42)",
-                 amb="radial-gradient(42vmax 42vmax at 8% 6%, rgba(139,92,246,0.30), transparent 60%),"
-                     "radial-gradient(46vmax 46vmax at 96% 92%, rgba(217,70,239,0.17), transparent 60%),"
-                     "radial-gradient(34vmax 34vmax at 78% 12%, rgba(56,189,248,0.10), transparent 60%),"
-                     "radial-gradient(30vmax 30vmax at 22% 88%, rgba(99,102,241,0.16), transparent 60%),"
-                     "radial-gradient(36vmax 26vmax at 58% 40%, rgba(124,58,237,0.22), transparent 62%),"
-                     "radial-gradient(28vmax 22vmax at 88% 30%, rgba(34,211,238,0.10), transparent 62%)")
+        t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.10), rgba(255,255,255,0.035))", border="rgba(255,255,255,0.12)",
+                 edge="inset 0 1px 0 rgba(255,255,255,0.26), inset 0 -1px 0 rgba(0,0,0,0.22), inset 1px 0 0 rgba(255,255,255,0.05)",
+                 shadow="0 16px 42px rgba(5,2,16,0.36)", contact="0 2px 6px rgba(5,2,16,0.20)",
+                 blur="blur(20px) saturate(175%) brightness(1.05)", hover="rgba(196,181,253,0.38)",
+                 sh="0.15", shh="0.26", grain=0.14,
+                 side="linear-gradient(180deg, rgba(124,82,226,0.26), rgba(22,16,38,0.56))",
+                 over="rgba(26,19,44,0.76)", solid="rgba(30,23,48,0.96)", sshadow="0 22px 56px rgba(5,2,16,0.42)", oshadow="0 20px 50px rgba(5,2,16,0.44)",
+                 tabs="rgba(255,255,255,0.05)", tab_on="linear-gradient(145deg, rgba(255,255,255,0.20), rgba(255,255,255,0.07))", chip="rgba(255,255,255,0.07)",
+                 amb="radial-gradient(42vmax 42vmax at 8% 6%, rgba(139,92,246,0.32), transparent 60%),"
+                     "radial-gradient(46vmax 46vmax at 96% 92%, rgba(217,70,239,0.19), transparent 60%),"
+                     "radial-gradient(34vmax 34vmax at 78% 12%, rgba(56,189,248,0.11), transparent 60%),"
+                     "radial-gradient(30vmax 30vmax at 22% 88%, rgba(99,102,241,0.18), transparent 60%),"
+                     "radial-gradient(36vmax 26vmax at 58% 40%, rgba(124,58,237,0.24), transparent 62%),"
+                     "radial-gradient(28vmax 22vmax at 88% 30%, rgba(34,211,238,0.11), transparent 62%),"
+                     "radial-gradient(26vmax 22vmax at 70% 78%, rgba(168,85,247,0.14), transparent 62%)")
+    grain = GLASS_GRAIN.replace("GRAIN_A", str(t["grain"]))
+    sheen = f"radial-gradient(130% 95% at 0% 0%, rgba(255,255,255,var(--sh)), transparent 58%)"
     pre = "html body .stApp "
     blur_sel = ", ".join(pre + x for x in GLASS_PANELS)
     all_sel = ", ".join(pre + x for x in GLASS_PANELS + GLASS_LIST)
@@ -2475,24 +2486,35 @@ def glass_css(light=False, lite=False):
     hover_sel = ", ".join(pre + x + ":hover" for x in GLASS_PANELS + GLASS_LIST)
     over = ('html body [data-baseweb="popover"] > div, html body [data-baseweb="popover"] [data-baseweb="menu"], '
             'html body [data-testid="stToast"], html body [role="dialog"], html body [data-baseweb="tooltip"] > div')
+    list_blur = "" if lite else f"-webkit-backdrop-filter: {t['blur']} !important; backdrop-filter: {t['blur']} !important;"
+    chips = "" if light else f'''html body .stApp .tag {{ background: {t['chip']} !important; border-color: rgba(255,255,255,0.16) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }}'''
     css = f"""
 <style>
-/* ===== طبقة الزجاج ===== */
+/* ===== طبقة الزجاج v2 ===== */
 html body .stApp {{ background: {t['amb']}, var(--background) !important; }}
 html body .stApp section[data-testid="stSidebar"] {{ background: transparent !important; border-right: none !important; }}
 html body .stApp [data-testid="stSidebarContent"] {{
-    background: {t['side']} !important; border: 1px solid {t['border']} !important;
+    --sh: {t['sh']};
+    background: {grain}, radial-gradient(120% 55% at 0% 0%, rgba(255,255,255,0.12), transparent 60%), {t['side']} !important; border: 1px solid {t['border']} !important;
     box-shadow: {t['edge']}, {t['sshadow']} !important;
-    -webkit-backdrop-filter: blur(26px) saturate(170%) !important; backdrop-filter: blur(26px) saturate(170%) !important; }}
-{blur_sel} {{ background: {t['bg']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['shadow']} !important;
+    -webkit-backdrop-filter: blur(32px) saturate(185%) !important; backdrop-filter: blur(32px) saturate(185%) !important; }}
+{blur_sel} {{ --sh: {t['sh']}; background: {grain}, {sheen}, {t['bg']} !important; border: 1px solid {t['border']} !important;
+    box-shadow: {t['edge']}, {t['contact']}, {t['shadow']} !important;
     -webkit-backdrop-filter: {t['blur']} !important; backdrop-filter: {t['blur']} !important; }}
-{list_sel} {{ background: {t['bg']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['shadow']} !important;
-    {"" if not lite else "backdrop-filter: none !important;"} {"-webkit-backdrop-filter: " + t['blur'] + " !important; backdrop-filter: " + t['blur'] + " !important;" if not lite else ""} }}
-{hover_sel} {{ border-color: {t['hover']} !important; }}
-html body .stApp [class*="st-key-tcard_"]:has(.tc-feat) {{ background: linear-gradient(145deg, rgba(139,92,246,0.26), rgba(217,70,239,0.10)) !important; border-color: rgba(232,121,249,0.45) !important; }}
-{over} {{ background: {t['over']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['oshadow']} !important;
-    -webkit-backdrop-filter: blur(24px) saturate(170%) !important; backdrop-filter: blur(24px) saturate(170%) !important; border-radius: 16px; }}
-html body .stApp .dh-stat {{ background: rgba(255,255,255,0.10) !important; border-color: rgba(255,255,255,0.20) !important; }}
+{list_sel} {{ --sh: {t['sh']}; background: {grain}, {sheen}, {t['bg']} !important; border: 1px solid {t['border']} !important;
+    box-shadow: {t['edge']}, {t['contact']}, {t['shadow']} !important; {list_blur} }}
+{hover_sel} {{ --sh: {t['shh']}; border-color: {t['hover']} !important; }}
+html body .stApp [class*="st-key-tcard_"]:has(.tc-feat) {{ background: {grain}, {sheen}, linear-gradient(145deg, rgba(139,92,246,0.28), rgba(217,70,239,0.11)) !important; border-color: rgba(232,121,249,0.45) !important; }}
+{over} {{ background: {grain}, {t['over']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['oshadow']} !important;
+    -webkit-backdrop-filter: blur(26px) saturate(180%) !important; backdrop-filter: blur(26px) saturate(180%) !important; border-radius: 16px; }}
+html body .stApp .dh-stat {{ background: {grain}, rgba(255,255,255,0.10) !important; border-color: rgba(255,255,255,0.22) !important; }}
+/* التابات: كبسولة زجاجية، والتاب المختار لوح بارز */
+html body .stApp div[data-baseweb="tab-list"] {{ gap: 4px; padding: 4px; width: fit-content; max-width: 100%; border-radius: 16px; background: {t['tabs']};
+    border: 1px solid {t['border']}; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }}
+html body .stApp button[data-baseweb="tab"] {{ border-radius: 12px; padding: 8px 16px; transition: background 0.2s ease; }}
+html body .stApp button[data-baseweb="tab"][aria-selected="true"] {{ background: {t['tab_on']}; box-shadow: {t['edge']}, 0 6px 16px rgba(5,2,16,0.18); }}
+html body .stApp div[data-baseweb="tab-highlight"], html body .stApp div[data-baseweb="tab-border"] {{ display: none; }}
+{chips}
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {{
   {all_sel} {{ background: {t['solid']} !important; }}
 }}
@@ -2502,6 +2524,38 @@ html body .stApp .dh-stat {{ background: rgba(255,255,255,0.10) !important; bord
 </style>
 """
     return css
+
+
+# لون البوتونات الإضافي: متناسق مع البنفسجي بس مختلف عنه. غيّره بمتغير البيئة GCODE_ACCENT (aqua / emerald / coral / sunset / blue)
+# كل لون: (البوتون من, إلى, عند الهوفر من, إلى) والخط أبيض
+ACCENTS = {
+    "aqua": ("#0891B2", "#0D9488", "#0E7490", "#0F766E"),
+    "emerald": ("#059669", "#0F766E", "#047857", "#115E59"),
+    "coral": ("#F43F5E", "#E11D48", "#BE123C", "#9F1239"),
+    "sunset": ("#F97316", "#EA580C", "#C2410C", "#9A3412"),
+    "blue": ("#2563EB", "#4F46E5", "#1D4ED8", "#4338CA"),
+}
+
+
+def palette_css(light=False):
+    a = ACCENTS.get(os.environ.get("GCODE_ACCENT", "aqua").strip().lower(), ACCENTS["aqua"])
+    css = f"""
+<style>
+/* ===== لون البوتونات (إضافي مع البنفسجي) ===== */
+html body .stApp {{ --btn-bg: linear-gradient(110deg, {a[0]}, {a[1]}); --btn-bg-hover: linear-gradient(110deg, {a[2]}, {a[3]});
+    --btn-text: #FFFFFF; --btn-text-hover: #FFFFFF; --btn-border: rgba(255,255,255,0.22); --btn-border-hover: rgba(255,255,255,0.34); --accent: {a[0]}; }}
+"""
+    if light:
+        css += """
+/* ===== اللايت أبيض نضيف ===== */
+html body .stApp { background: #FFFFFF !important; --background: #FFFFFF; --surface: #FFFFFF; --surface-light: #F8FAFC; --border: rgba(15,23,42,0.10); --muted: #64748B; }
+html body .stApp [class*="st-key-content_panel"] { background: #FFFFFF !important; border-color: rgba(15,23,42,0.08) !important; box-shadow: 0 12px 34px rgba(15,23,42,0.06) !important; }
+html body .stApp [data-testid="stSidebarContent"] { border-color: rgba(15,23,42,0.09) !important; }
+html body .stApp div[data-baseweb="input"], html body .stApp div[data-baseweb="textarea"], html body .stApp .stSelectbox div[data-baseweb="select"] > div,
+html body .stApp .stMultiSelect div[data-baseweb="select"] > div { border-color: rgba(15,23,42,0.16) !important; }
+html body .stApp [class*="st-key-top_theme"] button, html body .stApp [class*="st-key-top_bell"] button { background: rgba(15,23,42,0.05) !important; border-color: rgba(15,23,42,0.14) !important; }
+"""
+    return css + "</style>\n"
 
 
 def apply_theme():
@@ -2561,10 +2615,10 @@ def auth_screen():
     with right:
         _logo = logo_src(128)
         if _logo:
-            md(f'<div style="padding:10px 10px 0;"><img class="login-logo" src="{_logo}" alt="G-CODE"></div>')
+            md(f'<div style="padding:10px 10px 0;"><img class="login-logo" src="{_logo}" alt="G CODE"></div>')
         md("""
         <div class="auth-head">
-        <div class="auth-title">Welcome to G-CODE</div>
+        <div class="auth-title">Welcome to G CODE</div>
         <div class="auth-sub">Sign in, or create an account to start learning.</div>
         </div>
         """)
@@ -3394,7 +3448,7 @@ def training_counts_by_track():
 def provider_label(course):
     name = course.get("provider")
     if not name:
-        return "G-CODE"
+        return "G CODE"
     title = course.get("provider_title")
     return f"{title} {name}" if title else str(name)
 
@@ -7794,12 +7848,14 @@ def side_progress(user):
 SIDEBAR_VARS_DARK = """
 section[data-testid="stSidebar"] { --sb-ink: #B9AFD9; --sb-strong: #FFFFFF; --sb-dot: #150F24; --sb-dotline: rgba(196,181,253,0.22);
     --sb-rail: rgba(167,139,250,0.20); --sb-line: rgba(196,181,253,0.14); --sb-hover: rgba(255,255,255,0.045); --sb-row: rgba(139,92,246,0.26);
-    --sb-halo: rgba(168,85,247,0.22); --sb-card: rgba(255,255,255,0.04); --sb-cardcore: #171127; --sb-track: rgba(255,255,255,0.09); }
+    --sb-halo: rgba(168,85,247,0.22); --sb-card: rgba(255,255,255,0.04); --sb-cardcore: #171127; --sb-track: rgba(255,255,255,0.09);
+    --sb-pill: rgba(255,255,255,0.11); --sb-pill-line: rgba(255,255,255,0.20); --sb-tool: rgba(255,255,255,0.05); }
 """
 SIDEBAR_VARS_LIGHT = """
-section[data-testid="stSidebar"] { --sb-ink: #5B5278; --sb-strong: #1E1B2E; --sb-dot: #FFFFFF; --sb-dotline: rgba(109,40,217,0.28);
-    --sb-rail: rgba(109,40,217,0.18); --sb-line: rgba(109,40,217,0.14); --sb-hover: rgba(109,40,217,0.06); --sb-row: rgba(109,40,217,0.16);
-    --sb-halo: rgba(139,92,246,0.18); --sb-card: rgba(109,40,217,0.05); --sb-cardcore: #FFFFFF; --sb-track: rgba(109,40,217,0.12); }
+section[data-testid="stSidebar"] { --sb-ink: #475569; --sb-strong: #0F172A; --sb-dot: #FFFFFF; --sb-dotline: rgba(15,23,42,0.18);
+    --sb-rail: rgba(15,23,42,0.12); --sb-line: rgba(15,23,42,0.10); --sb-hover: rgba(15,23,42,0.05); --sb-row: rgba(124,58,237,0.12);
+    --sb-halo: rgba(139,92,246,0.18); --sb-card: rgba(15,23,42,0.03); --sb-cardcore: #FFFFFF; --sb-track: rgba(15,23,42,0.08);
+    --sb-pill: rgba(15,23,42,0.06); --sb-pill-line: rgba(15,23,42,0.14); --sb-tool: rgba(15,23,42,0.04); }
 """
 
 SIDEBAR_ICONS_CSS = """
@@ -7941,6 +7997,26 @@ html body section[data-testid="stSidebar"] .side-me-av { background: transparent
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class][class]::before { left: 50% !important; margin-left: -1px; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class][class] button [data-testid="stIconMaterial"] { left: 50% !important; margin: -12px 0 0 -12px !important; }
 
+/* ===== السايدبار v2: الصفحة الحالية كبسولة زجاجية + كروت زجاج ===== */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button:hover:not(:disabled), html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button:focus, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button:active {
+    background: var(--sb-pill) !important; border: none !important; box-shadow: inset 0 0 0 1px var(--sb-pill-line), inset 0 1px 0 rgba(255,255,255,0.18) !important;
+    -webkit-backdrop-filter: blur(14px) saturate(170%) !important; backdrop-filter: blur(14px) saturate(170%) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button:hover:not(:disabled) { background: var(--sb-hover) !important; box-shadow: inset 0 0 0 1px var(--sb-line) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button { background: var(--sb-tool) !important; box-shadow: inset 0 1px 0 rgba(255,255,255,0.10) !important;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button { background: linear-gradient(145deg, rgba(139,92,246,0.32), rgba(217,70,239,0.14)) !important;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.18) !important; -webkit-backdrop-filter: blur(14px) saturate(170%); backdrop-filter: blur(14px) saturate(170%); }
+/* كارت المحفظة: بيفتح صفحة Wallet */
+html body section[data-testid="stSidebar"] .sw-card { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 16px; }
+html body section[data-testid="stSidebar"] .sw-k { display: block; font-size: 12px; color: var(--sb-ink) !important; }
+html body section[data-testid="stSidebar"] .sw-bal { display: block; margin-top: 2px; font: 800 19px/1.1 'Sora', 'Inter', sans-serif; color: var(--sb-strong) !important; }
+html body section[data-testid="stSidebar"] .sw-go { font-size: 12.5px; font-weight: 650; color: #A78BFA !important; white-space: nowrap; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_wallet"], html body section[data-testid="stSidebar"] [class*="st-key-me_wrap"] { position: relative; gap: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_wallet_btn"], html body section[data-testid="stSidebar"] [class*="st-key-me_open"] { position: absolute !important; inset: 0; z-index: 6; margin: 0 !important; width: 100% !important; height: 100%; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_wallet_btn"] button, html body section[data-testid="stSidebar"] [class*="st-key-me_open"] button { width: 100% !important; height: 100% !important; min-height: 0 !important; opacity: 0; cursor: pointer; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_wallet"]:hover .sw-card, html body section[data-testid="stSidebar"] [class*="st-key-me_wrap"]:hover .side-me { border-color: rgba(196,181,253,0.42) !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .sw-card, html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_wallet"] { display: none !important; }
+
 @media (prefers-reduced-motion: reduce) { html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button [data-testid="stIconMaterial"] { animation: none !important; } }
 </style>
 """
@@ -8026,14 +8102,29 @@ def app_nav(user):
             <div class="sc-text"><b>{int(done)} of {int(total)}</b><span>{esc(label_text)}</span></div>
             </div>
             """)
+            if role == "student" and not mini and my_student_id():
+                with st.container(key="side_wallet"):
+                    md(f"""
+                    <div class="sw-card">
+                    <div><span class="sw-k">Wallet</span><span class="sw-bal">EGP {wallet_n:,}</span></div>
+                    <span class="sw-go">Add funds</span>
+                    </div>
+                    """)
+                    if st.button("Open wallet", key="side_wallet_btn", help="Open your wallet"):
+                        st.session_state.page = "Wallet"
+                        st.rerun()
             _nm = str(user.get("name") or "").strip()
             _role_label = {"student": "Student", "doctor": "Doctor", "admin": "Admin"}.get(role, str(role or "").title())
-            md(f"""
-            <div class="side-me">
-            <div class="side-me-av">{esc((_nm[:1] or "G").upper())}</div>
-            <div class="side-me-text"><b>{esc(_nm or "Guest")}</b><span>{esc(_role_label)}</span></div>
-            </div>
-            """)
+            with st.container(key="me_wrap"):
+                md(f"""
+                <div class="side-me">
+                <div class="side-me-av">{esc((_nm[:1] or "G").upper())}</div>
+                <div class="side-me-text"><b>{esc(_nm or "Guest")}</b><span>{esc(_role_label)}</span></div>
+                </div>
+                """)
+                if "My Profile" in menu and st.button("Open my profile", key="me_open", help="Open my profile"):
+                    st.session_state.page = "My Profile"
+                    st.rerun()
             spacer(2)
             light = st.session_state.get("theme", "dark") == "light"
             t1, t2, t3, t4 = st.columns(4)
@@ -9143,6 +9234,7 @@ def main():
     _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
+    md(palette_css(light=st.session_state.get("theme", "dark") == "light"))
     if i18n:
         i18n.render_switch()   # زرار العربي / English + اتجاه RTL
 
