@@ -31,6 +31,941 @@ except Exception:      # لو الملف مش موجود التطبيق بيشت
     i18n = None
     _T = lambda s: s
 
+# =====================================================
+# الاختبار القبلي (Pre-test): الكود كله هنا في نفس الملف، ومعزول في namespace اسمه pretest
+# =====================================================
+_PRETEST_SRC = r'''
+# -*- coding: utf-8 -*-
+"""
+G CODE - الاختبار القبلي (Pre-test)
+====================================
+بيتعرض للطالب بعد ما يعمل حساب ويكتب بياناته، وبيحلل أسلوبه وسلوكه واهتماماته،
+وبعدها بيرشّح له التراكات المناسبة (بعلامة "Suitable for you") مع عرض باقي التراكات.
+
+الملف ده لازم يكون جنب main.py. لو مش موجود التطبيق بيشتغل عادي من غير الاختبار.
+
+إزاي بيشتغل:
+  1) كل إجابة بتدّي "سمات" للطالب (Traits): حس بصري، تفكير منطقي، حس بالأرقام،
+     مهارات تواصل، حب التنفيذ، فضول وبحث.
+  2) كل تراك له بروفايل سمات (TRACK_PROFILE). التشابه بين سمات الطالب وبروفايل التراك = نسبة التوافق.
+  3) بعض الإجابات (زي اختيار مشروع) بتدّي نقاط مباشرة لتراك معيّن، عشان نفرّق بين
+     تراكات متقاربة زي Machine Learning و AI.
+  4) النتيجة النهائية للتراك = نتيجة الاختبار + بونص لحد 30 نقطة لو التراك بيطابق اهتمامات كتبها الطالب.
+
+للتعديل:  REQUIRED, الأسئلة (QUESTIONS), وبروفايلات التراكات (TRACK_PROFILE).
+"""
+import html as _html
+import json
+import math
+import re
+from datetime import datetime
+
+# ---------------------------------------------------------------------------
+# إعدادات
+# ---------------------------------------------------------------------------
+REQUIRED = True        # True: لازم الطالب يجاوب (وكل سؤال فيه "Not sure"). False: بيظهر زرار Skip the quiz
+MIN_ANSWERED = 6       # أقل عدد أسئلة متجاوب عليها عشان النتيجة تتحسب
+SUITABLE_MIN = 50      # أقل نتيجة عشان التراك يتعلّم "مناسب"
+SUITABLE_GAP = 15      # لازم يكون قريب من أحسن تراك (فرق مش أكتر من كده)
+SUITABLE_MAX = 3       # أقصى عدد تراكات مناسبة
+W_INTEREST = 0.30      # بونص الاهتمامات (لحد 30 نقطة فوق نتيجة الاختبار)
+W_DIRECT = 0.30        # وزن النقاط المباشرة (اختيار مشروع / كلمات في الإجابة المفتوحة) جوه نتيجة الاختبار
+DIRECT_MIN = 2.0       # أقل مجموع نقاط مباشرة عشان نستخدمها
+COS_LO, COS_HI = 0.30, 0.95   # تحويل التشابه (cosine) لنسبة 0-100
+
+GD, UX = "Graphic Design", "UI/UX Design"
+ML, AI = "Machine Learning", "Artificial Intelligence"
+SW, MK, DA = "Software Development", "Marketing", "Data Analysis"
+
+# ---------------------------------------------------------------------------
+# السمات وبروفايل كل تراك
+# ---------------------------------------------------------------------------
+TRAITS = ("V", "L", "D", "P", "B", "R")
+TRAIT_LABEL = {
+    "V": {"en": "Visual sense", "ar": "حس بصري"},
+    "L": {"en": "Logical thinking", "ar": "تفكير منطقي"},
+    "D": {"en": "Data sense", "ar": "حس بالأرقام"},
+    "P": {"en": "People skills", "ar": "مهارات تواصل"},
+    "B": {"en": "Hands-on building", "ar": "حب التنفيذ والبناء"},
+    "R": {"en": "Curiosity & research", "ar": "فضول وبحث"},
+}
+
+TRACK_PROFILE = {
+    GD: {"V": 1.00, "P": 0.35, "B": 0.20, "R": 0.15, "L": 0.05, "D": 0.00},
+    UX: {"V": 0.80, "P": 0.70, "R": 0.40, "B": 0.35, "L": 0.30, "D": 0.25},
+    ML: {"D": 0.90, "R": 0.80, "L": 0.70, "B": 0.50, "P": 0.05, "V": 0.00},
+    AI: {"R": 0.85, "L": 0.75, "B": 0.65, "D": 0.60, "P": 0.15, "V": 0.05},
+    SW: {"L": 1.00, "B": 1.00, "R": 0.35, "D": 0.30, "P": 0.20, "V": 0.10},
+    MK: {"P": 1.00, "D": 0.45, "V": 0.40, "R": 0.20, "B": 0.10, "L": 0.10},
+    DA: {"D": 1.00, "L": 0.60, "R": 0.50, "P": 0.30, "B": 0.20, "V": 0.20},
+}
+
+# ---------------------------------------------------------------------------
+# الأسئلة
+# ---------------------------------------------------------------------------
+def _o(i, en, ar, t=None, k=None, unsure=False):
+    return {"id": i, "en": en, "ar": ar, "t": t or {}, "k": k or {}, "unsure": unsure}
+
+
+def _not_sure():
+    return _o("x", "Not sure", "مش متأكد", unsure=True)
+
+
+HINTS = {
+    "single": {"en": "Pick one", "ar": "اختار حاجة واحدة"},
+    "multi": {"en": "Pick up to 3", "ar": "اختار لحد 3"},
+    "pairs": {"en": "Pick one in each pair", "ar": "اختار واحدة من كل زوج"},
+    "likert": {"en": "Rate how much each sentence sounds like you", "ar": "قيّم كل جملة: هل بتشبهك ولا لأ"},
+    "roles": {"en": "Choose your first role, and a second one if you like", "ar": "اختار دورك الأول، ولو حابب دور تاني"},
+    "aptitude": {"en": "One answer is correct. Choose Not sure to skip.", "ar": "فيه إجابة صح واحدة. لو مش عارف اختار مش متأكد"},
+    "text": {"en": "Optional. One sentence is enough.", "ar": "اختياري. جملة واحدة تكفي"},
+}
+
+LIKERT = {
+    1: {"en": "Not me", "ar": "مش أنا خالص"},
+    2: {"en": "Not really", "ar": "مش قوي"},
+    3: {"en": "Neutral", "ar": "عادي"},
+    4: {"en": "Mostly", "ar": "في الغالب"},
+    5: {"en": "Totally me", "ar": "ده أنا"},
+}
+
+QUESTIONS = [
+    # ===================== الجزء الأول: أسلوبك (Your style) =====================
+    {"id": "weekend", "group": "style", "type": "single",
+     "en": "You have a free Saturday and no obligations. What do you most likely end up doing?",
+     "ar": "عندك يوم سبت فاضي من غير أي التزامات. غالباً هتعمل إيه؟",
+     "options": [
+         _o("a", "Sketching, editing photos or making something look beautiful",
+            "أرسم أو أعدّل صور أو أعمل حاجة شكلها حلو", {"V": 2}, {GD: 1}),
+         _o("b", "Building a small app, website or script just to see if I can",
+            "أعمل تطبيق أو موقع أو سكريبت صغير عشان أشوف أقدر ولا لأ", {"B": 2, "L": 1}, {SW: 1}),
+         _o("c", "Watching or reading about how AI, robots or smart tools work",
+            "أتفرج أو أقرا عن إزاي الذكاء الاصطناعي والروبوتات والأدوات الذكية بتشتغل", {"R": 2, "B": 0.5, "L": 0.5}, {AI: 1}),
+         _o("d", "Tracking things in a spreadsheet and hunting for patterns in numbers",
+            "أسجّل حاجات في شيت وأدوّر على أنماط في الأرقام", {"D": 2, "L": 0.5}, {DA: 1}),
+         _o("e", "Planning something with friends or posting content to get people excited",
+            "أنظّم حاجة مع صحابي أو أنشر محتوى يحمّس الناس", {"P": 2, "V": 0.5}, {MK: 1}),
+         _not_sure(),
+     ]},
+
+    {"id": "pairs", "group": "style", "type": "pairs",
+     "en": "This or that? Go with your gut.",
+     "ar": "دي ولا دي؟ اختار بسرعة على حسب إحساسك.",
+     "pairs": [
+         {"id": "p1",
+          "en": "Which feels more satisfying?", "ar": "إيه اللي بيريّحك أكتر؟",
+          "a": _o("a", "A layout that looks perfectly balanced", "تصميم متوازن شكله مظبوط", {"V": 2}),
+          "b": _o("b", "A tricky bug that finally gets fixed", "مشكلة صعبة في الكود أخيراً اتحلّت", {"B": 1.5, "L": 1.5})},
+         {"id": "p2",
+          "en": "Which would you rather do?", "ar": "تفضّل تعمل إيه؟",
+          "a": _o("a", "Convince someone to try a product", "تقنع حد يجرّب منتج", {"P": 2}),
+          "b": _o("b", "Prove a point with numbers and charts", "تثبت فكرة بالأرقام والرسومات", {"D": 2})},
+         {"id": "p3",
+          "en": "Which pulls you in more?", "ar": "إيه اللي بيشدّك أكتر؟",
+          "a": _o("a", "Understanding why something works", "تفهم ليه الحاجة دي شغّالة", {"R": 2}),
+          "b": _o("b", "Making something that works", "تعمل حاجة تشتغل", {"B": 2})},
+         {"id": "p4",
+          "en": "Which kind of work suits you?", "ar": "أنهي شغل يناسبك؟",
+          "a": _o("a", "Creative freedom, no fixed rules", "حرية إبداعية من غير قواعد ثابتة", {"V": 1, "P": 0.5}),
+          "b": _o("b", "Clear rules and step-by-step logic", "قواعد واضحة ومنطق خطوة بخطوة", {"L": 1.5, "D": 0.5})},
+     ]},
+
+    {"id": "likert", "group": "style", "type": "likert",
+     "en": "How much does each sentence sound like you?",
+     "ar": "كل جملة من دول بتشبهك قد إيه؟",
+     "items": [
+         {"id": "l1", "trait": "V", "en": "I notice when fonts, colors or spacing look off.",
+          "ar": "بلاحظ لما الخطوط أو الألوان أو المسافات شكلها مش مظبوط."},
+         {"id": "l2", "trait": "L", "en": "I enjoy puzzles where I have to find the logic step by step.",
+          "ar": "بحب الألغاز اللي لازم ألاقي منطقها خطوة بخطوة."},
+         {"id": "l3", "trait": "D", "en": "I like finding patterns or trends in numbers.",
+          "ar": "بحب ألاقي أنماط واتجاهات في الأرقام."},
+         {"id": "l4", "trait": "P", "en": "I enjoy explaining ideas and convincing other people.",
+          "ar": "بستمتع أشرح أفكاري وأقنع الناس."},
+         {"id": "l5", "trait": "B", "en": "I get excited when something I built finally works.",
+          "ar": "بتحمّس لما حاجة عملتها بإيدي تشتغل أخيراً."},
+         {"id": "l6", "trait": "R", "en": "I can spend hours digging into how something works.",
+          "ar": "ممكن أقعد ساعات أدوّر على إزاي حاجة بتشتغل."},
+     ]},
+
+    {"id": "multi", "group": "style", "type": "multi", "max": 3,
+     "en": "Which of these do you enjoy? Pick up to 3.",
+     "ar": "أنهي من دول بتستمتع بيه؟ اختار لحد 3.",
+     "options": [
+         _o("m1", "Designing a poster, logo or social media post",
+            "تصميم بوستر أو لوجو أو بوست سوشيال", {"V": 2}, {GD: 1}),
+         _o("m2", "Making an app screen simple and pleasant to use",
+            "إني أخلّي شاشة تطبيق بسيطة وسهلة الاستخدام", {"V": 1.5, "P": 1, "L": 0.5}, {UX: 1}),
+         _o("m3", "Writing code and fixing bugs",
+            "كتابة كود وحل المشاكل فيه", {"L": 1.5, "B": 2}, {SW: 1}),
+         _o("m4", "Teaching a computer to predict things from examples",
+            "إني أعلّم الكمبيوتر يتوقع حاجات من أمثلة", {"D": 1.5, "R": 1.5, "L": 1}, {ML: 1}),
+         _o("m5", "Building a chatbot or a smart assistant",
+            "أعمل شات بوت أو مساعد ذكي", {"R": 1.5, "B": 1.5, "L": 0.5}, {AI: 1}),
+         _o("m6", "Digging into data in Excel or SQL to answer questions",
+            "أحلل داتا في Excel أو SQL عشان أجاوب أسئلة", {"D": 2, "L": 1}, {DA: 1}),
+         _o("m7", "Writing an ad or a post that makes people act",
+            "أكتب إعلان أو بوست يخلّي الناس تتحرك", {"P": 2, "V": 0.5}, {MK: 1}),
+         _o("m8", "Interviewing people to learn what they really want",
+            "أقابل ناس وأفهم هما عايزين إيه فعلاً", {"P": 1.5, "R": 1}, {UX: 0.5, MK: 0.5}),
+         _o("x", "None of these", "ولا واحدة منهم", unsure=True),
+     ]},
+
+    {"id": "project", "group": "style", "type": "single",
+     "en": "Which project would make you proudest once it is finished?",
+     "ar": "أنهي مشروع هتفتخر بيه أكتر لما يخلص؟",
+     "options": [
+         _o("a", "A brand identity for a small cafe: logo, colors, packaging",
+            "هوية بصرية لكافيه صغير: لوجو وألوان وتغليف", {"V": 2}, {GD: 2}),
+         _o("b", "An ordering flow so smooth that nobody needs instructions",
+            "تجربة طلب سلسة لدرجة إن محدش محتاج شرح", {"V": 1, "P": 1, "L": 0.5}, {UX: 2}),
+         _o("c", "An app or website that thousands of people use every day",
+            "تطبيق أو موقع بيستخدمه آلاف الناس كل يوم", {"B": 2, "L": 1.5}, {SW: 2}),
+         _o("d", "A model that predicts which customers are about to leave",
+            "موديل بيتوقع أنهي عملاء على وشك يسيبوا الشركة", {"D": 2, "R": 1, "L": 1}, {ML: 2}),
+         _o("e", "A chatbot that answers questions like a real person",
+            "شات بوت بيرد على الأسئلة زي إنسان حقيقي", {"R": 1.5, "B": 1, "L": 0.5}, {AI: 2}),
+         _o("f", "A campaign that brought 10,000 new followers",
+            "حملة جابت 10,000 متابع جديد", {"P": 2, "V": 0.5, "D": 0.5}, {MK: 2}),
+         _o("g", "A dashboard that explains why sales dropped last quarter",
+            "داشبورد بيشرح ليه المبيعات قلّت الربع اللي فات", {"D": 2, "L": 0.5, "P": 0.5}, {DA: 2}),
+         _not_sure(),
+     ]},
+
+    {"id": "role", "group": "style", "type": "roles",
+     "en": "In a team project, which role do you naturally take?",
+     "ar": "في مشروع جماعي، أنهي دور بتاخده بشكل طبيعي؟",
+     "options": [
+         _o("a", "I design how it looks and feels", "بصمّم شكله وإحساسه", {"V": 2, "P": 0.5}),
+         _o("b", "I build the technical core", "بابني الجزء التقني", {"B": 2, "L": 1}),
+         _o("c", "I find the facts and numbers", "بدوّر على الحقائق والأرقام", {"D": 2, "R": 0.5}),
+         _o("d", "I present it and talk to people", "بعرضه وبكلّم الناس", {"P": 2}),
+         _o("e", "I research new ideas and tools", "بدوّر على أفكار وأدوات جديدة", {"R": 2, "B": 0.5}),
+     ]},
+
+    # ===================== الجزء الثاني: مهاراتك (Quick skills) =====================
+    {"id": "pattern", "group": "skills", "type": "aptitude",
+     "en": "What comes next?   2,  6,  12,  20,  30,  ?",
+     "ar": "إيه الرقم الجاي؟   2،  6،  12،  20،  30،  ؟",
+     "correct": "c", "t_correct": {"L": 2},
+     "options": [
+         _o("a", "36", "36"), _o("b", "40", "40"), _o("c", "42", "42"), _o("d", "48", "48"),
+         _not_sure(),
+     ]},
+
+    {"id": "recipe", "group": "skills", "type": "aptitude",
+     "en": "A recipe says: start with 1 cup of water, then repeat this 3 times: add 2 cups. How many cups do you have at the end?",
+     "ar": "وصفة بتقول: ابدأ بكوباية مية، وبعدين كرر 3 مرات: ضيف كوبايتين. هيبقى معاك كام كوباية في الآخر؟",
+     "correct": "b", "t_correct": {"L": 1, "B": 1},
+     "options": [
+         _o("a", "6", "6"), _o("b", "7", "7"), _o("c", "8", "8"), _o("d", "9", "9"),
+         _not_sure(),
+     ]},
+
+    {"id": "table", "group": "skills", "type": "aptitude",
+     "en": "Look at the table. In which month was the conversion rate (Sales ÷ Visitors) the best?",
+     "ar": "بص على الجدول. في أنهي شهر كانت نسبة التحويل (المبيعات ÷ الزوار) أحسن حاجة؟",
+     "table": {"cols": [{"en": "Month", "ar": "الشهر"}, {"en": "Visitors", "ar": "الزوار"}, {"en": "Sales", "ar": "المبيعات"}],
+               "rows": [["Jan", 1000, 50], ["Feb", 800, 48], ["Mar", 2000, 90], ["Apr", 1500, 60]]},
+     "correct": "b", "t_correct": {"D": 2},
+     "options": [
+         _o("a", "Jan", "يناير"), _o("b", "Feb", "فبراير"), _o("c", "Mar", "مارس"), _o("d", "Apr", "أبريل"),
+         _not_sure(),
+     ]},
+
+    {"id": "eye", "group": "skills", "type": "aptitude",
+     "en": "Look at this screen. What is its main design problem?",
+     "ar": "بص على الشاشة دي. إيه المشكلة الأساسية في تصميمها؟",
+     "mock": True,
+     "correct": "c", "t_correct": {"V": 1.5, "P": 0.5}, "k_correct": {UX: 1, GD: 0.5},
+     "options": [
+         _o("a", "There are too many images", "فيها صور كتير قوي"),
+         _o("b", "The title is too long", "العنوان طويل قوي"),
+         _o("c", "The text and the button are hard to read (low contrast)",
+            "الكلام والزرار صعب قراءتهم (التباين ضعيف)"),
+         _o("d", "Nothing is wrong", "مفيش أي مشكلة"),
+         _not_sure(),
+     ]},
+
+    {"id": "exp", "group": "skills", "type": "single",
+     "en": "How would you describe your experience with tech or creative tools (coding, design apps, data tools)?",
+     "ar": "تقيّم خبرتك إزاي في أدوات التكنولوجيا أو الإبداع (برمجة، برامج تصميم، أدوات داتا)؟",
+     "levels": {"a": "Beginner", "b": "Beginner", "c": "Intermediate", "d": "Advanced"},
+     "options": [
+         _o("a", "I am just starting. I have never really used them", "لسه بادئ. عمري ما استخدمتهم فعلاً"),
+         _o("b", "I tried a few tutorials", "جرّبت كام تيوتوريال", {"B": 0.5}),
+         _o("c", "I have built small projects", "عملت مشاريع صغيرة", {"B": 1, "L": 0.5}),
+         _o("d", "I have worked on real projects or freelance jobs", "اشتغلت على مشاريع حقيقية أو فريلانس", {"B": 1.5, "L": 0.5, "R": 0.5}),
+         _not_sure(),
+     ]},
+
+    {"id": "dream", "group": "skills", "type": "text", "optional": True,
+     "en": "If you had one free week and every tool you need, what would you love to create or solve?",
+     "ar": "لو عندك أسبوع فاضي وكل الأدوات اللي تحتاجها، إيه اللي نفسك تعمله أو تحلّه؟",
+     "placeholder": {"en": "Example: an app that helps students organise their study time",
+                     "ar": "مثال: تطبيق بيساعد الطلبة ينظموا وقت مذاكرتهم"}},
+]
+
+QBYID = {q["id"]: q for q in QUESTIONS}
+GROUPS = {"style": [q["id"] for q in QUESTIONS if q["group"] == "style"],
+          "skills": [q["id"] for q in QUESTIONS if q["group"] == "skills"]}
+
+
+# ---------------------------------------------------------------------------
+# أدوات
+# ---------------------------------------------------------------------------
+def tokens(text):
+    return set(re.findall(r"\w+", str(text or "").lower()))
+
+
+def _opt_map(q):
+    return {o["id"]: o for o in q.get("options", [])}
+
+
+def _max_traits():
+    mx = dict.fromkeys(TRAITS, 0.0)
+    for q in QUESTIONS:
+        ty = q["type"]
+        for t in TRAITS:
+            if ty in ("single", "aptitude"):
+                if "correct" in q:
+                    mx[t] += q["t_correct"].get(t, 0)
+                else:
+                    mx[t] += max([o["t"].get(t, 0) for o in q["options"]] or [0])
+            elif ty == "multi":
+                vals = sorted((o["t"].get(t, 0) for o in q["options"]), reverse=True)
+                mx[t] += sum(vals[: q.get("max", 3)])
+            elif ty == "pairs":
+                mx[t] += sum(max(p["a"]["t"].get(t, 0), p["b"]["t"].get(t, 0)) for p in q["pairs"])
+            elif ty == "likert":
+                mx[t] += sum(2 for it in q["items"] if it["trait"] == t)
+            elif ty == "roles":
+                vals = sorted((o["t"].get(t, 0) for o in q["options"]), reverse=True)
+                if vals:
+                    mx[t] += 2 * vals[0] + (vals[1] if len(vals) > 1 else 0)
+    return mx
+
+
+MAXT = _max_traits()
+
+
+def _add(acc, d, mult=1.0):
+    for k, v in (d or {}).items():
+        acc[k] = acc.get(k, 0.0) + v * mult
+
+
+def _score_question(q, a, keywords):
+    """بيرجع: (متجاوب؟, مش متأكد؟, سمات, نقاط مباشرة)."""
+    traits, direct = {}, {}
+    ty = q["type"]
+    if a in (None, "", [], {}):
+        return False, False, traits, direct
+
+    if ty in ("single", "aptitude"):
+        opts = _opt_map(q)
+        o = opts.get(a) if isinstance(a, str) else None
+        if not o:
+            return False, False, traits, direct
+        if o.get("unsure"):
+            return True, True, traits, direct
+        if "correct" in q:
+            if a == q["correct"]:
+                _add(traits, q.get("t_correct"))
+                _add(direct, q.get("k_correct"))
+        else:
+            _add(traits, o["t"])
+            _add(direct, o["k"])
+        return True, False, traits, direct
+
+    if ty == "multi":
+        opts = _opt_map(q)
+        ids = [i for i in (a if isinstance(a, list) else []) if isinstance(i, str) and i in opts]
+        if not ids:
+            return False, False, traits, direct
+        real = [i for i in ids if not opts[i].get("unsure")]
+        for i in real[: q.get("max", 3)]:
+            _add(traits, opts[i]["t"])
+            _add(direct, opts[i]["k"])
+        return True, not real, traits, direct
+
+    if ty == "pairs":
+        if not isinstance(a, dict):
+            return False, False, traits, direct
+        got = 0
+        for p in q["pairs"]:
+            side = a.get(p["id"])
+            if side in ("a", "b"):
+                got += 1
+                _add(traits, p[side]["t"])
+        return got > 0, False, traits, direct
+
+    if ty == "likert":
+        if not isinstance(a, dict):
+            return False, False, traits, direct
+        got = 0
+        for it in q["items"]:
+            v = a.get(it["id"])
+            if isinstance(v, (int, float)) and 1 <= v <= 5:
+                got += 1
+                _add(traits, {it["trait"]: float(v) - 3.0})
+        return got > 0, False, traits, direct
+
+    if ty == "roles":
+        if not isinstance(a, dict):
+            return False, False, traits, direct
+        opts = _opt_map(q)
+        first, second = a.get("first"), a.get("second")
+        if not (isinstance(first, str) and first in opts):
+            return False, False, traits, direct
+        _add(traits, opts[first]["t"], 2.0)
+        if isinstance(second, str) and second in opts and second != first:
+            _add(traits, opts[second]["t"], 1.0)
+        return True, False, traits, direct
+
+    if ty == "text":
+        txt = str(a).strip()
+        if not txt:
+            return False, False, traits, direct
+        words = tokens(txt)
+        for track, kw in (keywords or {}).items():
+            ov = len(words & (set(kw) | tokens(track)))
+            if ov:
+                direct[track] = direct.get(track, 0.0) + float(min(ov, 2))
+        return True, False, traits, direct
+
+    return False, False, traits, direct
+
+
+def missing(answers, group=None):
+    """أسئلة إجبارية لسه متجاوبش عليها (للتحقق قبل Continue)."""
+    answers = answers or {}
+    out = []
+    for q in QUESTIONS:
+        if group and q["group"] != group:
+            continue
+        if q.get("optional"):
+            continue
+        a = answers.get(q["id"])
+        ty = q["type"]
+        if ty == "pairs":
+            ok = isinstance(a, dict) and all(a.get(p["id"]) in ("a", "b") for p in q["pairs"])
+        elif ty == "likert":
+            ok = isinstance(a, dict) and all(it["id"] in a for it in q["items"])
+        elif ty == "roles":
+            ok = isinstance(a, dict) and isinstance(a.get("first"), str) and a["first"] in _opt_map(q)
+        elif ty == "multi":
+            ok = isinstance(a, list) and any(isinstance(i, str) and i in _opt_map(q) for i in a)
+        else:
+            ok = isinstance(a, str) and a in _opt_map(q)
+        if not ok:
+            out.append(q["id"])
+    return out
+
+
+def _cos(a, b):
+    na = math.sqrt(sum(a.get(t, 0.0) ** 2 for t in TRAITS))
+    nb = math.sqrt(sum(b.get(t, 0.0) ** 2 for t in TRAITS))
+    if not na or not nb:
+        return 0.0
+    return sum(a.get(t, 0.0) * b.get(t, 0.0) for t in TRAITS) / (na * nb)
+
+
+def _scale(c):
+    return max(0.0, min((c - COS_LO) / (COS_HI - COS_LO), 1.0)) * 100.0
+
+
+def compute(answers, keywords=None):
+    """بيحسب نتيجة الاختبار. بيرجع dict قابل للتخزين كـ JSON، أو None لو الإجابات مش كفاية."""
+    answers = answers or {}
+    raw = dict.fromkeys(TRAITS, 0.0)
+    direct = {}
+    answered = unsure = 0
+    qvecs = []
+    for q in QUESTIONS:
+        ok, uns, tr, dr = _score_question(q, answers.get(q["id"]), keywords)
+        answered += 1 if ok else 0
+        unsure += 1 if uns else 0
+        _add(raw, tr)
+        _add(direct, dr)
+        v = {t: max(0.0, tr.get(t, 0.0)) / MAXT[t] for t in TRAITS if MAXT[t]}
+        if ok and sum(v.values()) > 0:
+            qvecs.append(v)
+    if answered < MIN_ANSWERED:
+        return None
+
+    traits = {t: max(0.0, min(raw[t] / MAXT[t], 1.0)) if MAXT[t] else 0.0 for t in TRAITS}
+    if sum(traits.values()) <= 0:
+        return None
+
+    dmax = max(direct.values()) if direct else 0.0
+    use_direct = dmax >= DIRECT_MIN
+    fit = {}
+    for track, prof in TRACK_PROFILE.items():
+        tf = _scale(_cos(traits, prof))
+        if use_direct:
+            tf = (1 - W_DIRECT) * tf + W_DIRECT * 100.0 * direct.get(track, 0.0) / dmax
+        fit[track] = int(round(tf))
+
+    consistency = None                      # هل إجابات الأنواع المختلفة بتشاور على نفس الاتجاه؟
+    if len(qvecs) >= 3:
+        tot = {t: sum(v[t] for v in qvecs) for t in TRAITS}
+        sims = [_cos(v, {t: tot[t] - v[t] for t in TRAITS}) for v in qvecs]
+        consistency = round(sum(sims) / len(sims), 3)
+
+    level = None
+    exp = answers.get("exp")
+    if isinstance(exp, str) and exp in QBYID["exp"]["levels"]:
+        level = QBYID["exp"]["levels"][exp]
+
+    return {"v": 1, "answered": answered, "total": len(QUESTIONS), "unsure": unsure,
+            "traits": {t: round(v, 3) for t, v in traits.items()},
+            "fit": fit, "level": level, "consistency": consistency, "answers": answers,
+            "ts": datetime.now().isoformat(timespec="seconds")}
+
+
+def parse(text):
+    """بيقرا النتيجة المخزّنة في الداتابيز (JSON) أو يرجع None."""
+    if isinstance(text, dict):
+        return text if text.get("fit") else None
+    try:
+        data = json.loads(text) if text else None
+    except (TypeError, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("fit") else None
+
+
+def to_json(result):
+    return json.dumps(result, ensure_ascii=False, separators=(",", ":")) if result else None
+
+
+def _reason(result, track, overlap):
+    """جملة قصيرة بتفسّر ليه التراك مناسب."""
+    prof = TRACK_PROFILE.get(track)
+    parts = {"en": [], "ar": []}
+    if result and prof:
+        tr = result.get("traits") or {}
+        contrib = sorted(((tr.get(t, 0.0) * prof.get(t, 0.0), t) for t in TRAITS), reverse=True)
+        top = [t for c, t in contrib if c > 0.05][:2]
+        if top:
+            parts["en"].append("Fits your " + " and ".join(TRAIT_LABEL[t]["en"].lower() for t in top))
+            parts["ar"].append("بيناسب " + " و".join(TRAIT_LABEL[t]["ar"] for t in top))
+    if overlap:
+        parts["en"].append("matches your interests")
+        parts["ar"].append("وبيطابق اهتماماتك")
+    if not parts["en"]:
+        return None
+    return {"en": ", ".join(parts["en"]).capitalize() if len(parts["en"]) == 1 else
+            parts["en"][0] + ", " + parts["en"][1],
+            "ar": " ".join(parts["ar"])}
+
+
+def analyze(result, interests, tracks, keywords):
+    """
+    بيرتّب كل التراكات (مفيش حاجة بتتخفي) ويحدد المناسب منها.
+    بيرجع: {"rows": [...], "suitable": [...], "best": تراك أو None, "confidence": high|medium|low|None}
+    كل row: track, score, suitable, best, reason
+    """
+    wanted = tokens(interests)
+    rows = []
+    for i, t in enumerate(tracks):
+        kw = set((keywords or {}).get(t, ())) | tokens(t)
+        ov = len(wanted & kw)
+        ifit = min(ov, 3) / 3.0 * 100.0
+        q = ((result or {}).get("fit") or {}).get(t)
+        if result is None:
+            score = ifit
+        elif q is None:                      # تراك مالوش بروفايل في الاختبار (تراك مضاف من الأدمن / Other)
+            score = 0.6 * ifit
+        else:
+            score = min(100.0, q + W_INTEREST * ifit)
+        rows.append({"track": t, "score": int(round(score)), "ov": ov, "i": i,
+                     "reason": _reason(result, t, ov)})
+    rows.sort(key=lambda r: (-r["score"], r["i"]))
+
+    if result is None:                       # من غير اختبار: زي الأول، أعلى 3 تراكات فيهم تطابق اهتمامات
+        suitable = [r["track"] for r in rows if r["ov"] > 0][:SUITABLE_MAX]
+    else:
+        best = rows[0]["score"] if rows else 0
+        suitable = [r["track"] for r in rows
+                    if r["score"] >= SUITABLE_MIN and r["score"] >= best - SUITABLE_GAP][:SUITABLE_MAX]
+    for r in rows:
+        r["suitable"] = r["track"] in suitable
+        r["best"] = bool(result) and bool(suitable) and r["track"] == suitable[0]
+
+    conf = None
+    if result:
+        cov = result.get("answered", 0) / max(result.get("total", 1), 1)
+        scores = [r["score"] for r in rows]
+        spread = (scores[0] - sorted(scores)[len(scores) // 2]) if scores else 0
+        cons = result.get("consistency")
+        cons = 0.6 if cons is None else cons
+        uns = result.get("unsure", 0)
+        if uns >= 4 or cov < 0.6 or spread < 12 or cons < 0.57 or scores[0] < 45:
+            conf = "low"
+        elif cov >= 0.85 and spread >= 25 and uns <= 2 and cons >= 0.65 and scores[0] >= 70:
+            conf = "high"
+        else:
+            conf = "medium"
+    return {"rows": rows, "suitable": suitable, "best": suitable[0] if (suitable and result) else None,
+            "confidence": conf}
+
+
+def suitable_scores(result, interests, tracks, keywords):
+    info = analyze(result, interests, tracks, keywords)
+    return {r["track"]: r["score"] for r in info["rows"] if r["suitable"]}
+
+
+# ---------------------------------------------------------------------------
+# واجهة Streamlit
+# ---------------------------------------------------------------------------
+_H = {"md": None, "esc": _html.escape, "spacer": None}
+
+
+def bind(**helpers):
+    """main.py بيدّيني md / esc / spacer بتوعه عشان نفس الستايل."""
+    _H.update({k: v for k, v in helpers.items() if v is not None})
+
+
+def _st():
+    import streamlit as st
+    return st
+
+
+def _md(markup):
+    fn = _H.get("md")
+    if fn:
+        fn(markup)
+    else:
+        _st().markdown(markup, unsafe_allow_html=True)
+
+
+def _esc(v):
+    return _H["esc"](str(v) if v is not None else "")
+
+
+def lang():
+    """لغة الواجهة الحالية (ar / en). لو مش قادر يعرف بيرجع en."""
+    try:
+        import gcode_i18n as _i
+        for name in ("get_lang", "current_lang", "current_language", "lang"):
+            fn = getattr(_i, name, None)
+            if callable(fn):
+                v = fn()
+                if v:
+                    return "ar" if str(v).lower().startswith("ar") else "en"
+    except Exception:
+        pass
+    try:
+        ss = _st().session_state
+        for k in ("lang", "language", "ui_lang", "gc_lang", "_lang", "i18n_lang"):
+            v = ss.get(k)
+            if v:
+                s = str(v).lower()
+                return "ar" if s.startswith("ar") or "عر" in s else "en"
+    except Exception:
+        pass
+    return "en"
+
+
+def t(d):
+    """بيختار النص حسب اللغة من dict فيه en/ar."""
+    if not isinstance(d, dict):
+        return d
+    return d.get("ar") if lang() == "ar" and d.get("ar") else d.get("en")
+
+
+CSS = """
+<style>
+.qz-q{display:flex;gap:12px;align-items:flex-start;margin:26px 0 10px}
+.qz-n{flex:none;width:28px;height:28px;border-radius:50%;display:flex;align-items:center;justify-content:center;font:700 12.5px 'Sora','Inter',sans-serif;color:#fff;background:linear-gradient(135deg,#7C3AED,#C084FC)}
+.qz-t{font:650 15.5px/1.55 'Inter','Cairo',sans-serif;color:var(--text)}
+.qz-h{margin-top:3px;font-size:12.5px;color:var(--muted)}
+.qz-table{border-collapse:collapse;margin:4px 0 12px;min-width:300px}
+.qz-table th,.qz-table td{padding:8px 18px;border-bottom:1px solid var(--border);font-size:13.5px;text-align:start;color:var(--text)}
+.qz-table th{color:var(--muted);font-weight:600;font-size:12px}
+.qz-mock{margin:4px 0 14px}
+.qz-sum{padding:18px 20px;margin:6px 0 18px;border-radius:18px;border:1px solid var(--border);background:rgba(139,92,246,0.07)}
+.qz-sum-h{font:700 15px 'Sora','Inter',sans-serif;color:var(--text);margin-bottom:10px}
+.qz-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.qz-chip{padding:5px 12px;border-radius:999px;font-size:12.5px;font-weight:600;color:#6D28D9;color:light-dark(#6D28D9,#C4B5FD);background:rgba(139,92,246,0.16);border:1px solid rgba(139,92,246,0.3)}
+.qz-bar{display:grid;grid-template-columns:150px 1fr;gap:12px;align-items:center;margin:7px 0;font-size:12.5px;color:var(--muted)}
+.qz-bar i{display:block;height:7px;border-radius:7px;background:rgba(139,92,246,0.16);overflow:hidden}
+.qz-bar b{display:block;height:100%;border-radius:7px;background:linear-gradient(90deg,#7C3AED,#C4B5FD)}
+.qz-meta{display:flex;flex-wrap:wrap;gap:6px 22px;margin-top:12px;font-size:12.5px;color:var(--muted)}
+.qz-meta b{color:var(--text)}
+.qz-group{margin:22px 0 4px;font:700 16px 'Sora','Inter',sans-serif;color:var(--text)}
+.qz-group-s{margin:0 0 12px;font-size:12.5px;color:var(--muted)}
+.qz-trk{display:inline-block;margin:4px 8px 4px 0;padding:6px 14px;border-radius:999px;font-size:12.5px;font-weight:600;border:1px solid var(--border);color:var(--muted)}
+.qz-trk.on{color:#15803D;color:light-dark(#15803D,#86EFAC);background:rgba(34,197,94,0.12);border-color:rgba(34,197,94,0.4)}
+.qz-banner{padding:14px 18px;margin:4px 0 14px;border-radius:16px;border:1px solid var(--border);background:rgba(139,92,246,0.08);font-size:13.5px;color:var(--text)}
+.tr-why{margin:-4px 0 12px;font-size:12px;color:#15803D;color:light-dark(#15803D,#86EFAC)}
+</style>
+"""
+
+
+def css():
+    _md(CSS)
+
+
+def _qtext(q):
+    return t({"en": q["en"], "ar": q.get("ar")})
+
+
+def _otext(o):
+    return t({"en": o["en"], "ar": o.get("ar")})
+
+
+def _seed(key, value):
+    ss = _st().session_state
+    if key not in ss and value is not None:
+        ss[key] = value
+
+
+def _put(store, qid, value):
+    if value in (None, "", [], {}):
+        store.pop(qid, None)
+    else:
+        store[qid] = value
+
+
+def _head(q, n):
+    hint = t(HINTS["aptitude" if q["type"] == "aptitude" else q["type"]])
+    _md(f'<div class="qz-q"><span class="qz-n">{n}</span><div>'
+        f'<div class="qz-t">{_esc(_qtext(q))}</div><div class="qz-h">{_esc(hint)}</div></div></div>')
+
+
+def _show_extras(q):
+    if q.get("table"):
+        cols = q["table"]["cols"]
+        head = "".join(f"<th>{_esc(t(c))}</th>" for c in cols)
+        body = "".join("<tr>" + "".join(f"<td>{_esc(v)}</td>" for v in row) + "</tr>" for row in q["table"]["rows"])
+        _md(f'<table class="qz-table"><tr>{head}</tr>{body}</table>')
+    if q.get("mock"):
+        _md('<div class="qz-mock"><div style="background:#FFFFFF;border:1px solid #E5E5E5;border-radius:14px;padding:18px 20px;max-width:380px">'
+            '<div style="color:#C9C9C9;font-size:22px;font-weight:700;font-family:Inter,sans-serif">Summer Sale</div>'
+            '<div style="color:#D6D6D6;font-size:12px;margin:6px 0 14px;font-family:Inter,sans-serif">Get up to 50% off on all items this week only. Limited stock.</div>'
+            '<div style="display:inline-block;background:#F6E7A1;color:#FFFDF2;padding:7px 16px;border-radius:9px;font-size:12px;font-weight:600;font-family:Inter,sans-serif">Shop now</div>'
+            '</div></div>')
+
+
+def _radio(q, store, prefix):
+    st = _st()
+    ids = [o["id"] for o in q["options"]]
+    key = f"{prefix}_{q['id']}"
+    cur = store.get(q["id"])
+    _seed(key, cur if cur in ids else None)
+    opts = _opt_map(q)
+    val = st.radio(_qtext(q), ids, index=None, key=key, label_visibility="collapsed",
+                   format_func=lambda i: _otext(opts[i]))
+    _put(store, q["id"], val)
+
+
+def _multi(q, store, prefix):
+    st = _st()
+    ids = [o["id"] for o in q["options"]]
+    key = f"{prefix}_{q['id']}"
+    cur = [i for i in (store.get(q["id"]) or []) if i in ids]
+    _seed(key, cur or None)
+    opts = _opt_map(q)
+    val = st.multiselect(_qtext(q), ids, key=key, max_selections=q.get("max", 3),
+                         placeholder=t({"en": "Choose up to 3", "ar": "اختار لحد 3"}),
+                         label_visibility="collapsed", format_func=lambda i: _otext(opts[i]))
+    _put(store, q["id"], list(val) if val else None)
+
+
+def _pairs(q, store, prefix):
+    st = _st()
+    cur = dict(store.get(q["id"]) or {})
+    out = {}
+    for p in q["pairs"]:
+        key = f"{prefix}_{q['id']}_{p['id']}"
+        _seed(key, cur.get(p["id"]) if cur.get(p["id"]) in ("a", "b") else None)
+        sides = {"a": p["a"], "b": p["b"]}
+        val = st.radio(t({"en": p["en"], "ar": p.get("ar")}), ["a", "b"], index=None, horizontal=True,
+                       key=key, format_func=lambda s, _s=sides: _otext(_s[s]))
+        if val in ("a", "b"):
+            out[p["id"]] = val
+    _put(store, q["id"], out)
+
+
+def _likert(q, store, prefix):
+    st = _st()
+    cur = dict(store.get(q["id"]) or {})
+    out = {}
+    for it in q["items"]:
+        key = f"{prefix}_{q['id']}_{it['id']}"
+        _seed(key, cur.get(it["id"], 3))
+        v = st.select_slider(t({"en": it["en"], "ar": it.get("ar")}), options=[1, 2, 3, 4, 5],
+                             key=key, format_func=lambda v: t(LIKERT[v]))
+        out[it["id"]] = int(v)
+    store[q["id"]] = out
+
+
+def _roles(q, store, prefix):
+    st = _st()
+    ids = [o["id"] for o in q["options"]]
+    opts = _opt_map(q)
+    cur = dict(store.get(q["id"]) or {})
+    k1, k2 = f"{prefix}_{q['id']}_1", f"{prefix}_{q['id']}_2"
+    _seed(k1, cur.get("first") if cur.get("first") in ids else None)
+    c1, c2 = st.columns(2)
+    first = c1.selectbox(t({"en": "First choice", "ar": "اختيارك الأول"}), ids, index=None, key=k1,
+                         placeholder=t({"en": "Choose a role", "ar": "اختار دور"}),
+                         format_func=lambda i: _otext(opts[i]))
+    rest = [i for i in ids if i != first]
+    if st.session_state.get(k2) not in rest:
+        st.session_state.pop(k2, None)
+        _seed(k2, cur.get("second") if cur.get("second") in rest else None)
+    second = c2.selectbox(t({"en": "Second choice (optional)", "ar": "اختيارك التاني (اختياري)"}), rest,
+                          index=None, key=k2, placeholder=t({"en": "Optional", "ar": "اختياري"}),
+                          format_func=lambda i: _otext(opts[i]))
+    out = {}
+    if first:
+        out["first"] = first
+        if second:
+            out["second"] = second
+    _put(store, q["id"], out)
+
+
+def _text(q, store, prefix):
+    st = _st()
+    key = f"{prefix}_{q['id']}"
+    _seed(key, store.get(q["id"]))
+    val = st.text_input(_qtext(q), key=key, max_chars=160, label_visibility="collapsed",
+                        placeholder=t(q["placeholder"]))
+    _put(store, q["id"], (val or "").strip())
+
+
+_RENDER = {"single": _radio, "aptitude": _radio, "multi": _multi, "pairs": _pairs,
+           "likert": _likert, "roles": _roles, "text": _text}
+
+
+def render_group(group, store, prefix="ob_q"):
+    """بيرسم أسئلة جزء واحد (style / skills) ويحفظ الإجابات في store."""
+    css()
+    for q in QUESTIONS:
+        if q["group"] != group:
+            continue
+        _head(q, QUESTIONS.index(q) + 1)
+        _show_extras(q)
+        _RENDER[q["type"]](q, store, prefix)
+
+
+def top_traits(result, n=3):
+    tr = (result or {}).get("traits") or {}
+    ranked = sorted(TRAITS, key=lambda x: -tr.get(x, 0.0))
+    top = tr.get(ranked[0], 0.0) if ranked else 0.0
+    return [x for x in ranked[:n] if tr.get(x, 0.0) > 0 and tr.get(x, 0.0) >= 0.5 * top]
+
+
+def preview_html(store, keywords):
+    """محتوى بلوك Your style في كارت المعاينة الحية."""
+    res = compute(store, keywords)
+    if not res:
+        return ('<span class="ob-ph">' + _esc(t({"en": "Your style will appear here as you answer",
+                                                   "ar": "أسلوبك هيظهر هنا وانت بتجاوب"})) + "</span>")
+    return "".join(f'<span class="tag">{_esc(t(TRAIT_LABEL[x]))}</span>' for x in top_traits(res))
+
+
+_CONF = {"high": {"en": "High", "ar": "عالية"}, "medium": {"en": "Medium", "ar": "متوسطة"},
+         "low": {"en": "Low", "ar": "ضعيفة"}}
+_LEVEL = {"Beginner": {"en": "Beginner", "ar": "مبتدئ"}, "Intermediate": {"en": "Intermediate", "ar": "متوسط"},
+          "Advanced": {"en": "Advanced", "ar": "متقدم"}}
+
+
+def render_summary(result, info=None):
+    """كارت "Your style": أهم السمات + أعمدة + درجة الثقة والمستوى المقترح."""
+    if not result:
+        return
+    css()
+    tr = result.get("traits") or {}
+    top = max(tr.values()) if tr else 0
+    chips = "".join(f'<span class="qz-chip">{_esc(t(TRAIT_LABEL[x]))}</span>' for x in top_traits(result))
+    bars = "".join(
+        f'<div class="qz-bar"><span>{_esc(t(TRAIT_LABEL[x]))}</span><i><b style="width:{int(100 * tr.get(x, 0) / top) if top else 0}%"></b></i></div>'
+        for x in sorted(TRAITS, key=lambda x: -tr.get(x, 0)))
+    meta = []
+    if info and info.get("confidence"):
+        meta.append(f'<span>{_esc(t({"en": "Result confidence", "ar": "دقة النتيجة"}))}: <b>{_esc(t(_CONF[info["confidence"]]))}</b></span>')
+    if result.get("level") in _LEVEL:
+        meta.append(f'<span>{_esc(t({"en": "Suggested starting level", "ar": "المستوى المقترح للبداية"}))}: <b>{_esc(t(_LEVEL[result["level"]]))}</b></span>')
+    meta_html = f'<div class="qz-meta">{"".join(meta)}</div>' if meta else ""
+    _md(f'<div class="qz-sum"><div class="qz-sum-h">{_esc(t({"en": "Your style", "ar": "أسلوبك"}))}</div>'
+        f'<div class="qz-chips">{chips}</div>{bars}{meta_html}</div>')
+
+
+def track_chips(info, tracks):
+    """شريط تراكات: المناسب بعلامة ✓ وباقي التراكات عادية."""
+    css()
+    order = {r["track"]: r for r in info["rows"]}
+    chips = []
+    for tr in tracks:
+        r = order.get(tr)
+        if r and r["suitable"]:
+            chips.append(f'<span class="qz-trk on">✓ {_esc(tr)}</span>')
+    for tr in tracks:
+        r = order.get(tr)
+        if not (r and r["suitable"]):
+            chips.append(f'<span class="qz-trk">{_esc(tr)}</span>')
+    _md("<div>" + "".join(chips) + "</div>")
+
+
+def render_profile_panel(student, tracks, keywords, write, user_key="pq"):
+    """
+    لوحة في صفحة My Profile: نتيجة الاختبار الحالية + إمكانية أخذ/إعادة الاختبار.
+    student: صف الطالب (فيه id و interests و quiz_result). write: دالة الكتابة في الداتابيز.
+    """
+    st = _st()
+    try:
+        saved = parse(student["quiz_result"])
+    except (KeyError, IndexError):
+        saved = None
+    css()
+    _md('<div class="section-heading">' + _esc(t({"en": "Your track fit", "ar": "التراكات المناسبة ليك"})) + "</div>")
+    if saved:
+        info = analyze(saved, student["interests"], tracks, keywords)
+        render_summary(saved, info)
+        track_chips(info, tracks)
+    else:
+        _md('<div class="qz-banner">' + _esc(t({
+            "en": "Take the short quiz and we will mark the tracks that fit your style and interests.",
+            "ar": "اعمل الاختبار القصير وإحنا هنعلّم لك التراكات اللي بتناسب أسلوبك واهتماماتك."})) + "</div>")
+
+    label = t({"en": "Retake the quiz", "ar": "إعادة الاختبار"}) if saved else \
+        t({"en": "Take the quiz (about 3 minutes)", "ar": "ابدأ الاختبار (حوالي 3 دقايق)"})
+    with st.expander(label):
+        store = st.session_state.get("_pq_store")
+        if store is None:
+            store = dict((saved or {}).get("answers") or {})
+            st.session_state["_pq_store"] = store
+        render_group("style", store, user_key)
+        render_group("skills", store, user_key)
+        if st.button(t({"en": "Save my result", "ar": "احفظ نتيجتي"}), key=f"{user_key}_save", type="primary",
+                     use_container_width=True):
+            if REQUIRED and missing(store):
+                st.warning(t({"en": "Please answer every question. Choose Not sure if you cannot decide.",
+                              "ar": "جاوب على كل الأسئلة. لو مش قادر تقرر اختار مش متأكد."}))
+            else:
+                res = compute(store, keywords)
+                if not res:
+                    st.warning(t({"en": "Answer a few more questions so we can read your style.",
+                                  "ar": "جاوب على كام سؤال كمان عشان نقدر نحدد أسلوبك."}))
+                else:
+                    write("UPDATE students SET quiz_result=? WHERE id=?", (to_json(res), int(student["id"])))
+                    st.session_state.pop("_pq_store", None)
+                    for k in [k for k in st.session_state.keys() if str(k).startswith(user_key + "_")]:
+                        del st.session_state[k]
+                    st.session_state["_toast_msg"] = t({"en": "Your quiz result was saved.",
+                                                         "ar": "نتيجة الاختبار اتحفظت."})
+                    st.rerun()
+'''
+try:
+    import types as _types
+    pretest = _types.ModuleType("gcode_pretest")
+    exec(compile(_PRETEST_SRC, "gcode_pretest (embedded in main.py)", "exec"), pretest.__dict__)
+except Exception:                        # لو حصل أي خطأ التطبيق بيشتغل عادي من غير الاختبار
+    pretest = None
+
 _BOOT_STAMP = os.path.getmtime(__file__)   # تهيئة الداتابيز بتتعمل مرة لما الملف يتغير، مش مع كل ضغطة
 
 
@@ -94,8 +1029,8 @@ def _read_admin_code():
 
 ADMIN_CODE = "tohamy2005"   # كود الأدمن الموحد
 # أرقام استقبال الفلوس (بتظهر للطالب بعد ما يعمل طلب لتدريب مدفوع). غيّرهم لأرقامك.
-PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01XXXXXXXXX")
-PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01XXXXXXXXX")
+PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01124564120")
+PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01044204766")
 ADMIN_EMAIL = "admin@gcode.local"   # حساب الأدمن الداخلي (محجوز، مش بيتسجل بيه حد)
 ADMIN_MAX_ATTEMPTS = 5
 ADMIN_LOCK_SECONDS = 60
@@ -166,6 +1101,10 @@ def esc(value, default=""):
     if value is None or (isinstance(value, float) and pd.isna(value)):
         value = default
     return html.escape(str(value))
+
+
+if pretest:
+    pretest.bind(md=md, esc=esc, spacer=spacer)
 
 
 # =====================================================
@@ -350,7 +1289,7 @@ def init_db():
             "created_at": "TEXT",
             "phone": "TEXT",
         })
-        migrate(conn, "students", {"phone": "TEXT"})
+        migrate(conn, "students", {"phone": "TEXT", "quiz_result": "TEXT"})
         migrate(conn, "doctors", {"photo_path": "TEXT"})
         conn.execute("CREATE TABLE IF NOT EXISTS doctor_photos (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                      "doctor_id INTEGER NOT NULL, path TEXT NOT NULL, created_at TEXT)")
@@ -454,28 +1393,104 @@ def one(sql, params=()):
 # 3. AUTHENTICATION
 # =====================================================
 
+_PBKDF2_ITER = 600_000            # عدد لفّات التشفير للباسوردات الجديدة (OWASP)
+_PBKDF2_LEGACY_ITER = 200_000     # الباسوردات القديمة (salt$hash) وبتتحدّث أوتوماتيك أول ما صاحبها يدخل
+_DUMMY_HASH = []
+
+
 def hash_password(password):
     salt = secrets.token_hex(16)
     hashed = hashlib.pbkdf2_hmac(
-        "sha256", password.encode("utf-8"), salt.encode("utf-8"), 200000
+        "sha256", password.encode("utf-8"), salt.encode("utf-8"), _PBKDF2_ITER
     ).hex()
-    return f"{salt}${hashed}"
+    return f"pbkdf2_sha256${_PBKDF2_ITER}${salt}${hashed}"
+
+
+def _split_hash(stored):
+    parts = str(stored).split("$")
+    if len(parts) == 2:
+        return _PBKDF2_LEGACY_ITER, parts[0], parts[1]
+    if len(parts) == 4 and parts[0] == "pbkdf2_sha256":
+        return int(parts[1]), parts[2], parts[3]
+    raise ValueError("unknown hash format")
 
 
 def verify_password(password, stored):
     try:
-        salt, expected = stored.split("$")
+        iterations, salt, expected = _split_hash(stored)
+        if not 1 <= iterations <= 5_000_000:
+            return False
         actual = hashlib.pbkdf2_hmac(
-            "sha256", password.encode("utf-8"), salt.encode("utf-8"), 200000
+            "sha256", password.encode("utf-8"), salt.encode("utf-8"), iterations
         ).hex()
         return secrets.compare_digest(actual, expected)
-    except (ValueError, AttributeError):
+    except (ValueError, AttributeError, TypeError):
         return False
+
+
+def password_needs_rehash(stored):
+    try:
+        return _split_hash(stored)[0] < _PBKDF2_ITER
+    except (ValueError, AttributeError, TypeError):
+        return False
+
+
+def _dummy_verify(password):
+    """لو الحساب مش موجود بنعمل نفس مجهود التشفير، عشان وقت الرد ما يكشفش إذا كان الإيميل متسجل."""
+    if not _DUMMY_HASH:
+        _DUMMY_HASH.append(hash_password(secrets.token_hex(8)))
+    verify_password(password, _DUMMY_HASH[0])
+
+
+_COMMON_PASSWORDS = {
+    "password", "password1", "password123", "12345678", "123456789", "1234567890", "11111111", "00000000",
+    "qwertyui", "qwerty123", "qwertyuiop", "iloveyou", "abc12345", "abcd1234", "admin123", "letmein1",
+    "welcome1", "welcome123", "passw0rd", "p@ssw0rd", "monkey123", "dragon123", "football1", "baseball1",
+    "gcode123", "gcode1234", "g-code123", "01012345678", "123123123", "987654321", "asdfghjk", "zxcvbnm1",
+}
+
+
+def password_policy_error(password, email="", name=""):
+    """بيرجع رسالة لو الباسورد ضعيف، أو None لو تمام."""
+    pw = password or ""
+    if len(pw) < 8:
+        return "Password must be at least 8 characters."
+    if len(pw) > 128:
+        return "Password is too long. Use 128 characters at most."
+    low = pw.lower()
+    if low in _COMMON_PASSWORDS or re.fullmatch(r"(.)\1+", pw) or re.fullmatch(r"\d+", pw):
+        return "This password is too easy to guess. Mix letters and numbers."
+    if not (re.search(r"[^\W\d_]", pw) and re.search(r"\d", pw)):
+        return "Use both letters and numbers in your password."
+    local = str(email or "").split("@")[0].strip().lower()
+    if len(local) >= 4 and local in low:
+        return "Your password should not contain your email name."
+    first = str(name or "").strip().split(" ")[0].lower()
+    if len(first) >= 4 and first in low:
+        return "Your password should not contain your name."
+    return None
+
+
+def _session_user(row):
+    """نسخة المستخدم اللي بتتخزن في الجلسة: من غير الهاش بتاع الباسورد."""
+    d = dict(row)
+    d.pop("password_hash", None)
+    return d
+
+
+def _ac(value):
+    """autocomplete لحقول الدخول (مدير الباسوردات في المتصفح بيشتغل صح). بتتجاهل لو نسخة ستريمليت مش بتدعمه."""
+    try:
+        import inspect
+        return {"autocomplete": value} if "autocomplete" in inspect.signature(st.text_input).parameters else {}
+    except Exception:
+        return {}
 
 
 def start_session(user):
     """بيفتح جلسة للمستخدم ويسجّل نشاط النهارده."""
-    st.session_state.user = dict(user)
+    st.session_state.user = _session_user(user)
+    st.session_state["_last_seen"] = time.time()
     write(
         "INSERT OR IGNORE INTO activity (user_id, activity_date) VALUES (?, ?)",
         (user["id"], date.today().isoformat()),
@@ -494,7 +1509,8 @@ def normalize_phone(raw):
 
 def login_user(identifier, password):
     """الدخول بالإيميل أو برقم الموبايل. بيرجع: ok | bad | locked | unverified"""
-    identifier = (identifier or "").strip()
+    identifier = re.sub(r"[\x00-\x1f\x7f]", "", (identifier or "")).strip()[:254]
+    password = password or ""
     key = login_key(identifier)
     if login_lock_remaining(key):
         return "locked"
@@ -504,15 +1520,30 @@ def login_user(identifier, password):
         user = one("SELECT * FROM users WHERE phone=?", (normalize_phone(identifier),))
     else:
         user = None
-    if user and verify_password(password, user["password_hash"]):
+    if len(password) > 256:          # باسورد طويل جداً: بنرفضه من غير ما نشغّل التشفير التقيل
+        ok = False
+    elif user:
+        ok = verify_password(password, user["password_hash"])
+    else:
+        _dummy_verify(password)
+        ok = False
+    if ok:
+        if password_needs_rehash(user["password_hash"]):
+            try:                      # ترقية الهاش القديم لقوة أعلى من غير ما المستخدم يحس
+                write("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user["id"]))
+            except Exception:
+                pass
         if needs_verification(user):
             st.session_state["unverified_email"] = user["email"]
             return "unverified"
         login_clear(key)
+        st.session_state.pop("_login_fails", None)
         start_session(user)
         return "ok"
     login_register_failure(key)
-    time.sleep(0.8)
+    fails = st.session_state.get("_login_fails", 0) + 1
+    st.session_state["_login_fails"] = fails
+    time.sleep(min(0.8 + 0.6 * (fails - 1), 3.0))      # كل محاولة غلط بتستنى أكتر من اللي قبلها
     return "bad"
 
 
@@ -525,8 +1556,9 @@ def register_user(name, email, password, role):
         return False, "Please enter a valid email address."
     if email == ADMIN_EMAIL:
         return False, "This email address is reserved."
-    if len(password) < 8:
-        return False, "Password must be at least 8 characters."
+    weak = password_policy_error(password, email, name)
+    if weak:
+        return False, weak
     if one("SELECT id FROM users WHERE email=?", (email,)):
         return False, "This email is already registered."
 
@@ -542,7 +1574,8 @@ def register_user(name, email, password, role):
         # الحساب مش بيدخل غير بعد ما صاحب الإيميل يفتح الرابط
         send_verification(dict(one("SELECT * FROM users WHERE id=?", (user_id,))))
         return True, "verify_email"
-    st.session_state.user = dict(one("SELECT * FROM users WHERE id=?", (user_id,)))
+    st.session_state.user = _session_user(one("SELECT * FROM users WHERE id=?", (user_id,)))
+    st.session_state["_last_seen"] = time.time()
     return True, "Account created successfully."
 
 
@@ -2305,6 +3338,7 @@ html body .stApp [class*="st-key-tcard_"]:has(.tc-feat) { border-color: rgba(232
 .tc-top { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .tc-feat { font: 700 12.5px 'Inter', sans-serif; color: #D946EF; }
 .tc-match { font: 700 12.5px 'Inter', sans-serif; color: #22C55E; }
+.tc-suit { font: 700 12.5px 'Inter', sans-serif; color: #16A34A; }
 .tc-title { margin: 2px 0 4px; font: 700 20px/1.25 'Sora', 'Inter', 'Cairo', sans-serif; letter-spacing: -0.02em; }
 .tc-by { margin-bottom: 14px; font-size: 13.5px; opacity: 0.72; }
 .tc-facts { display: flex; flex-wrap: wrap; gap: 10px 28px; }
@@ -2437,7 +3471,7 @@ GLASS_PANELS = (
     ".glass-card", ".metric-card", ".profile-card", ".lock-card", ".pay-box", ".wl-invite", ".ob-preview",
     '[class*="st-key-ob_pane_"]', '[class*="st-key-res_"]', '[class*="st-key-tfilters"]',
     'div[data-testid="stMetric"]', 'div[data-testid="stForm"]', '[class*="st-key-topbar"]',
-    ".side-card", ".side-me", ".sw-card", ".dh-stat",
+    ".side-card", ".side-me", ".sw-card", ".acct", ".dh-stat",
 )
 GLASS_LIST = (   # عناصر بتتكرر كتير: بنخفف عليها في وضع lite
     '[class*="st-key-tcard_"]', 'div[data-testid="stExpander"]', 'div[data-testid="stVerticalBlockBorderWrapper"]',
@@ -2459,7 +3493,7 @@ def glass_css(light=False, lite=False):
                  sh="0.5", shh="0.8", grain=0.03,
                  side="linear-gradient(180deg, rgba(255,255,255,0.98), rgba(255,255,255,0.92))",
                  over="rgba(255,255,255,0.96)", solid="#FFFFFF", sshadow="0 18px 48px rgba(15,23,42,0.10)", oshadow="0 18px 44px rgba(15,23,42,0.14)",
-                 tabs="rgba(15,23,42,0.045)", tab_on="#FFFFFF", chip="rgba(15,23,42,0.05)",
+                 tabs="rgba(15,23,42,0.045)", tab_on="linear-gradient(145deg, rgba(124,58,237,0.15), rgba(124,58,237,0.08))", tab_line="rgba(124,58,237,0.28)", tab_hover="rgba(15,23,42,0.05)", chip="rgba(15,23,42,0.05)",
                  amb="linear-gradient(#FFFFFF, #FFFFFF)")
     else:
         t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.10), rgba(255,255,255,0.035))", border="rgba(255,255,255,0.12)",
@@ -2469,7 +3503,7 @@ def glass_css(light=False, lite=False):
                  sh="0.15", shh="0.26", grain=0.14,
                  side="linear-gradient(180deg, rgba(124,82,226,0.26), rgba(22,16,38,0.56))",
                  over="rgba(26,19,44,0.76)", solid="rgba(30,23,48,0.96)", sshadow="0 22px 56px rgba(5,2,16,0.42)", oshadow="0 20px 50px rgba(5,2,16,0.44)",
-                 tabs="rgba(255,255,255,0.05)", tab_on="linear-gradient(145deg, rgba(255,255,255,0.20), rgba(255,255,255,0.07))", chip="rgba(255,255,255,0.07)",
+                 tabs="rgba(255,255,255,0.05)", tab_on="linear-gradient(145deg, rgba(139,92,246,0.46), rgba(124,58,237,0.26))", tab_line="rgba(196,181,253,0.36)", tab_hover="rgba(255,255,255,0.07)", chip="rgba(255,255,255,0.07)",
                  amb="radial-gradient(42vmax 42vmax at 8% 6%, rgba(139,92,246,0.32), transparent 60%),"
                      "radial-gradient(46vmax 46vmax at 96% 92%, rgba(217,70,239,0.19), transparent 60%),"
                      "radial-gradient(34vmax 34vmax at 78% 12%, rgba(56,189,248,0.11), transparent 60%),"
@@ -2511,8 +3545,13 @@ html body .stApp .dh-stat {{ background: {grain}, rgba(255,255,255,0.10) !import
 /* التابات: كبسولة زجاجية، والتاب المختار لوح بارز */
 html body .stApp div[data-baseweb="tab-list"] {{ gap: 4px; padding: 4px; width: fit-content; max-width: 100%; border-radius: 16px; background: {t['tabs']};
     border: 1px solid {t['border']}; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }}
-html body .stApp button[data-baseweb="tab"] {{ border-radius: 12px; padding: 8px 16px; transition: background 0.2s ease; }}
-html body .stApp button[data-baseweb="tab"][aria-selected="true"] {{ background: {t['tab_on']}; box-shadow: {t['edge']}, 0 6px 16px rgba(5,2,16,0.18); }}
+html body .stApp button[data-baseweb="tab"] {{ border-radius: 12px; padding: 8px 16px; transform: none !important; box-shadow: none !important; outline: none; transition: background 0.2s ease, color 0.2s ease; }}
+html body .stApp button[data-baseweb="tab"]:hover {{ transform: none !important; box-shadow: none !important; background: {t['tab_hover']}; }}
+html body .stApp button[data-baseweb="tab"][aria-selected="true"], html body .stApp button[data-baseweb="tab"][aria-selected="true"]:hover {{ background: {t['tab_on']}; box-shadow: inset 0 0 0 1px {t['tab_line']} !important; }}
+html body .stApp button[data-baseweb="tab"]:focus-visible {{ outline: 2px solid #A78BFA; outline-offset: -2px; }}
+html body .stApp [class*="st-key-auth_tabs"] div[data-baseweb="tab-list"] {{ width: 100%; padding: 5px; gap: 6px; border-radius: 18px; }}
+html body .stApp [class*="st-key-auth_tabs"] button[data-baseweb="tab"] {{ flex: 1; height: 44px; justify-content: center; border-radius: 14px; padding: 0 12px; }}
+html body .stApp [class*="st-key-auth_tabs"] button[data-baseweb="tab"] p {{ font: 650 14.5px 'Sora', 'Inter', 'Cairo', sans-serif !important; letter-spacing: -0.01em; }}
 html body .stApp div[data-baseweb="tab-highlight"], html body .stApp div[data-baseweb="tab-border"] {{ display: none; }}
 {chips}
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {{
@@ -2534,16 +3573,27 @@ ACCENTS = {
     "coral": ("#F43F5E", "#E11D48", "#BE123C", "#9F1239"),
     "sunset": ("#F97316", "#EA580C", "#C2410C", "#9A3412"),
     "blue": ("#2563EB", "#4F46E5", "#1D4ED8", "#4338CA"),
+    "violet": ("#7C3AED", "#6D28D9", "#6D28D9", "#5B21B6"),   # البوتون الأساسي بنفسجي كمان
 }
 
 
 def palette_css(light=False):
     a = ACCENTS.get(os.environ.get("GCODE_ACCENT", "aqua").strip().lower(), ACCENTS["aqua"])
+    if light:
+        calm = ("linear-gradient(145deg, rgba(124,58,237,0.11), rgba(124,58,237,0.05))", "linear-gradient(145deg, rgba(124,58,237,0.20), rgba(124,58,237,0.11))",
+                "#5B21B6", "#4C1D95", "rgba(124,58,237,0.30)", "rgba(124,58,237,0.46)")
+    else:
+        calm = ("linear-gradient(145deg, rgba(139,92,246,0.34), rgba(124,58,237,0.17))", "linear-gradient(145deg, rgba(139,92,246,0.50), rgba(124,58,237,0.28))",
+                "#EDE9FE", "#FFFFFF", "rgba(167,139,250,0.38)", "rgba(196,181,253,0.58)")
     css = f"""
 <style>
-/* ===== لون البوتونات (إضافي مع البنفسجي) ===== */
-html body .stApp {{ --btn-bg: linear-gradient(110deg, {a[0]}, {a[1]}); --btn-bg-hover: linear-gradient(110deg, {a[2]}, {a[3]});
-    --btn-text: #FFFFFF; --btn-text-hover: #FFFFFF; --btn-border: rgba(255,255,255,0.22); --btn-border-hover: rgba(255,255,255,0.34); --accent: {a[0]}; }}
+/* ===== ألوان البوتونات: العادي بنفسجي هادي، والأساسي (type=primary) بلون إضافي ===== */
+html body .stApp {{ --btn-bg: {calm[0]}; --btn-bg-hover: {calm[1]}; --btn-text: {calm[2]}; --btn-text-hover: {calm[3]};
+    --btn-border: {calm[4]}; --btn-border-hover: {calm[5]}; --accent: {a[0]}; }}
+html body .stApp button[kind="primary"], html body .stApp button[kind="primaryFormSubmit"],
+html body .stApp [data-testid="stBaseButton-primary"], html body .stApp [data-testid="stBaseButton-primaryFormSubmit"] {{
+    --btn-bg: linear-gradient(110deg, {a[0]}, {a[1]}); --btn-bg-hover: linear-gradient(110deg, {a[2]}, {a[3]});
+    --btn-text: #FFFFFF; --btn-text-hover: #FFFFFF; --btn-border: rgba(255,255,255,0.22); --btn-border-hover: rgba(255,255,255,0.34); }}
 """
     if light:
         css += """
@@ -2592,7 +3642,231 @@ def _pw_meter_html(pw, confirm):
     return f'<div class="pw-meter"><div class="pw-bar">{segs}</div><b>{esc(word)}</b></div><div class="pw-reqs">{lines}</div>'
 
 
+# CSS صفحة الدخول (تصميم هادي: تابات segmented، كارت واحد، شادو ناعم، زرار بنفسجي)
+_AUTH_CSS_TEMPLATE = """
+<style>
+@property --auang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes auAng { to { --auang: 360deg; } }
+@keyframes auCard { from { opacity: 0; transform: translateY(22px) scale(0.985); } to { opacity: 1; transform: none; } }
+@keyframes auStep { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+@keyframes auGrowY { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes auOrb { 0%, 100% { transform: translate3d(0, 0, 0) scale(1); } 50% { transform: translate3d(26px, -34px, 0) scale(1.12); } }
+@keyframes auBreath { from { transform: scale(1); opacity: 1; } to { transform: scale(1.06); opacity: 0.55; } }
+@keyframes auText { from { background-position: 100% 0; } to { background-position: 0% 0; } }
+@keyframes auLogo { 0%, 100% { box-shadow: 0 10px 24px -12px rgba(124,58,237,0.4), 0 0 0 0 rgba(167,139,250,0.2); } 50% { box-shadow: 0 10px 24px -12px rgba(124,58,237,0.5), 0 0 0 6px rgba(167,139,250,0); } }
+@keyframes auAlert { 0% { opacity: 0; transform: translateX(-12px); } 25% { opacity: 1; transform: translateX(8px); } 50% { transform: translateX(-5px); } 75% { transform: translateX(3px); } 100% { opacity: 1; transform: none; } }
+@keyframes auDot { 0%, 100% { box-shadow: 0 0 0 0 rgba(217,70,239,0.55); } 50% { box-shadow: 0 0 0 8px rgba(217,70,239,0); } }
+@keyframes auFade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+@keyframes auBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@keyframes auRise { 0% { transform: translate(0, 0) scale(0.6); opacity: 0; } 12% { opacity: 0.9; } 100% { transform: translate(26px, -640px) scale(1); opacity: 0; } }
+@keyframes auCycle { 0%, 30% { background-color: #7C3AED; border-color: #E879F9; transform: scale(1.3); box-shadow: 0 0 0 6px rgba(217,70,239,0.22); }
+    36%, 100% { background-color: #1B1136; border-color: #A78BFA; transform: scale(1); box-shadow: 0 0 0 0 rgba(217,70,239,0); } }
+@keyframes auSheen { from { background-position: 100% 0; } to { background-position: -120% 0; } }
+@keyframes auShield { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+
+@S { --au-field: __FIELD__; --au-border: __BORDER__; --au-card: __CARD__; --au-label: __LABEL__; --au-muted: __MUTED__;
+     --au-hover: __HOVER__; --au-tabbg: __TABBG__; --au-shadow: __SHADOW__; --au-focus: __FOCUS__; __PAGEBG__ }
+
+/* ===== الجزء الشمال: هيرو متحرك ===== */
+@S .auth-hero { border-color: rgba(196,181,253,0.14); box-shadow: 0 34px 70px -36px rgba(6,3,20,0.85); animation: auCard 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@S .auth-hero::before, @S .auth-hero::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; filter: blur(40px); }
+@S .auth-hero::before { width: 260px; height: 260px; left: -60px; bottom: -70px; background: radial-gradient(circle, rgba(217,70,239,0.34), transparent 65%); animation: auOrb 14s ease-in-out infinite; }
+@S .auth-hero::after { width: 220px; height: 220px; right: -40px; bottom: 90px; background: radial-gradient(circle, rgba(99,102,241,0.38), transparent 65%); animation: auOrb 18s ease-in-out infinite reverse; }
+@S .ah-r1 { animation: auBreath 7s ease-in-out infinite alternate; }
+@S .ah-r2 { animation: auBreath 9s ease-in-out infinite alternate-reverse; }
+@supports ((-webkit-background-clip: text) or (background-clip: text)) {
+  @S .ah-title { background: linear-gradient(100deg, #FFFFFF 0%, #FFFFFF 38%, #E9D5FF 48%, #F5D0FE 56%, #FFFFFF 66%, #FFFFFF 100%); background-size: 250% 100%;
+      -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; color: transparent !important; animation: auText 7s linear infinite; }
+}
+@S .ah-step { animation: auStep 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@S .ah-step:nth-child(1) { animation-delay: 0.35s; }
+@S .ah-step:nth-child(2) { animation-delay: 0.5s; }
+@S .ah-step:nth-child(3) { animation-delay: 0.65s; }
+@S .ah-steps::before { transform-origin: top; animation: auGrowY 1.1s ease 0.4s both; }
+@S .ah-step b { transition: transform 0.25s ease; }
+@S .ah-step:hover b { transform: translateX(4px); }
+
+/* ===== الهيدر: لوجو جنب العنوان ===== */
+@S .auth-head { padding: 4px 0 18px; animation: auCard 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@S .auth-brand { display: flex; align-items: center; gap: 16px; }
+@S .login-logo { width: 58px; height: 58px; border-radius: 17px; margin: 0; flex: none; animation: auLogo 3.4s ease-in-out infinite !important; }
+@S .auth-title { font-size: 28px; }
+@S .auth-sub { margin-top: 6px; font-size: 14px; opacity: 0.72; }
+
+/* ===== الكارت الواحد: التابات والفورم جواه، وحدوده منوّرة بتلف بالراحة ===== */
+@S [class*="st-key-auth_tabs"], @S [class*="st-key-auth_admin_box"] {
+    position: relative; background: var(--au-card) !important; border: 1px solid var(--au-border) !important; border-radius: 24px !important;
+    padding: 20px 22px 18px !important; box-shadow: var(--au-shadow) !important; animation: auCard 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both;
+    -webkit-backdrop-filter: blur(16px) !important; backdrop-filter: blur(16px) !important; }
+@S [class*="st-key-auth_tabs"]::before, @S [class*="st-key-auth_admin_box"]::before { content: ""; position: absolute; inset: 0; box-sizing: border-box; padding: 1px; border-radius: 24px; pointer-events: none;
+    background: conic-gradient(from var(--auang), rgba(167,139,250,0) 0%, rgba(167,139,250,0.8) 12%, rgba(217,70,239,0.5) 22%, rgba(167,139,250,0) 36%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: auAng 7s linear infinite; }
+@S [data-testid="stForm"] { background: transparent !important; border: none !important; box-shadow: none !important; padding: 0 !important;
+    border-radius: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+@S [data-testid="stExpander"] { background: transparent !important; box-shadow: none !important; border: 1px solid var(--au-border) !important; border-radius: 14px !important; }
+
+/* ===== التبديل بين الدخول وإنشاء الحساب: كبسولة هادية ومؤشر واحد كامل بيتحرك بنعومة ===== */
+@S .st-key-auth_mode { position: relative; isolation: isolate; box-sizing: border-box; padding: 4px !important; gap: 0 !important; border-radius: 16px !important;
+    background: var(--au-tabbg); border: 1px solid var(--au-border); }
+@S .st-key-auth_mode [data-testid="stHorizontalBlock"] { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 4px !important; }
+@S .st-key-auth_mode [data-testid="stColumn"] { width: auto !important; min-width: 0 !important; flex: none !important; animation: none !important; }
+@S .st-key-auth_mode [data-testid="stVerticalBlock"], @S .st-key-auth_mode [data-testid="stElementContainer"] { gap: 0 !important; margin: 0 !important; min-height: 0 !important; }
+@S .st-key-auth_mode .stButton { width: 100%; }
+@S .st-key-auth_mode [class][class] button[kind] { position: relative; z-index: 1; width: 100% !important; height: 42px !important; min-height: 42px !important; padding: 0 12px !important;
+    border: none !important; border-radius: 12px !important; background: transparent !important; box-shadow: none !important; transform: none !important; animation: none !important; }
+@S .st-key-auth_mode [class][class] button[kind]::before, @S .st-key-auth_mode [class][class] button[kind]::after { display: none !important; }
+@S .st-key-auth_mode [class][class] button[kind]:hover:not(:disabled) { background: rgba(139,92,246,0.10) !important; transform: none !important; box-shadow: none !important; }
+@S .st-key-auth_mode [class][class] button[kind="primary"]:hover:not(:disabled) { background: transparent !important; }
+@S .st-key-auth_mode button p { font: 650 14px 'Sora', 'Inter', 'Cairo', sans-serif !important; letter-spacing: -0.01em; color: var(--au-muted) !important; transition: color 0.25s ease; }
+@S .st-key-auth_mode [class][class] button[kind]:hover:not(:disabled) p { color: var(--au-hover) !important; }
+@S .st-key-auth_mode [class][class] button[kind="primary"] p, @S .st-key-auth_mode [class][class] button[kind="primary"]:hover:not(:disabled) p { color: #FFFFFF !important; }
+
+/* المؤشر: نصف الكبسولة بالظبط، بيتحرك بنعومة من غير ارتداد أو وهج */
+@S .st-key-auth_mode::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 6px); border-radius: 12px; pointer-events: none;
+    background: linear-gradient(135deg, #7C3AED, #8B5CF6); box-shadow: 0 4px 12px -6px rgba(124,58,237,0.45); transition: transform 0.38s cubic-bezier(0.4, 0, 0.2, 1); }
+@S .st-key-auth_mode:has([class*="st-key-auth_sw_register"] button[kind="primary"])::before { transform: translateX(calc(100% + 4px)); }
+@S [class*="st-key-auth_tabs"] [data-testid="stForm"], @S [class*="st-key-auth_tabs"] [data-testid="stCaptionContainer"] { animation: auFade 0.4s ease both; }
+
+/* ===== الحقول ===== */
+@S [data-testid="stWidgetLabel"] p { font: 600 13px 'Inter', 'Cairo', sans-serif !important; color: var(--au-label) !important; transition: color 0.2s ease; }
+@S [data-testid="stTextInput"]:focus-within [data-testid="stWidgetLabel"] p { color: var(--au-focus) !important; }
+@S div[data-baseweb="input"][class] { min-height: 48px; background: var(--au-field) !important; border: 1px solid var(--au-border) !important;
+    border-radius: 12px !important; box-shadow: none !important; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+@S div[data-baseweb="base-input"][class] { background: transparent !important; border-radius: 12px !important; }
+@S div[data-baseweb="input"][class]:focus-within { border-color: #A78BFA !important; box-shadow: 0 0 0 3px rgba(167,139,250,0.20) !important; }
+@S div[data-testid="stAlert"] { border-radius: 12px !important; animation: auAlert 0.5s ease both !important; }
+
+/* ===== الأزرار الأساسية: بنفسجي G CODE + لمعة بتعدّي كل كام ثانية ===== */
+@S button[kind="primary"], @S button[kind="primaryFormSubmit"],
+@S [data-testid="stBaseButton-primary"], @S [data-testid="stBaseButton-primaryFormSubmit"] {
+    --btn-bg: linear-gradient(135deg, #7C3AED 0%, #9333EA 100%); --btn-bg-hover: linear-gradient(135deg, #8B5CF6 0%, #A855F7 100%);
+    --btn-border: rgba(255,255,255,0.16); --btn-border-hover: rgba(255,255,255,0.30); --btn-text: #FFFFFF; --btn-text-hover: #FFFFFF;
+    position: relative; overflow: hidden; background: var(--btn-bg) !important; min-height: 48px !important; border-radius: 12px !important; animation: none !important;
+    box-shadow: 0 8px 18px -10px rgba(124,58,237,0.55) !important; }
+@S button[kind="primary"]::after, @S button[kind="primaryFormSubmit"]::after,
+@S [data-testid="stBaseButton-primary"]::after, @S [data-testid="stBaseButton-primaryFormSubmit"]::after { display: block !important; content: ""; position: absolute; top: 0; left: -80%; width: 45%; height: 100%;
+    pointer-events: none; background: linear-gradient(120deg, transparent, rgba(255,255,255,0.30), transparent); transform: skewX(-20deg); animation: shine 4.8s ease-in-out infinite !important; }
+@S button[kind="primary"]:hover:not(:disabled), @S button[kind="primaryFormSubmit"]:hover:not(:disabled),
+@S [data-testid="stBaseButton-primary"]:hover:not(:disabled), @S [data-testid="stBaseButton-primaryFormSubmit"]:hover:not(:disabled) {
+    background: var(--btn-bg-hover) !important; transform: translateY(-1px); box-shadow: 0 10px 22px -10px rgba(124,58,237,0.65) !important; }
+
+/* ===== رابط دخول الإدارة ===== */
+@S [class*="st-key-auth_admin_link"] { margin-top: 2px; }
+@S [class*="st-key-auth_admin_link"] .stButton { display: flex; justify-content: center; }
+@S [class*="st-key-auth_admin_link"] button { background: transparent !important; border: 1px solid transparent !important; box-shadow: none !important;
+    min-height: 36px !important; padding: 0 14px !important; border-radius: 10px !important; animation: none !important; }
+@S [class*="st-key-auth_admin_link"] button p { font: 600 12.5px 'Inter', 'Cairo', sans-serif !important; color: var(--au-muted) !important; }
+@S [class*="st-key-auth_admin_link"] button [data-testid="stIconMaterial"] { font-size: 16px !important; color: var(--au-muted) !important; }
+@S [class*="st-key-auth_admin_link"] button:hover:not(:disabled) { background: rgba(139,92,246,0.10) !important; transform: none !important; box-shadow: none !important; }
+@S [class*="st-key-auth_admin_link"] button:hover:not(:disabled) p, @S [class*="st-key-auth_admin_link"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { color: var(--au-hover) !important; }
+@S [class*="st-key-auth_admin_link"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { animation: mWiggle 0.5s ease !important; }
+@S .auth-admin-title { display: flex; align-items: center; gap: 10px; margin: 2px 0 16px; font: 700 15px 'Sora', 'Inter', 'Cairo', sans-serif; }
+@S .auth-admin-title svg { width: 18px; height: 18px; color: #A78BFA; }
+@S div[data-baseweb="input"][class]:hover { border-color: rgba(167,139,250,0.45) !important; }
+
+/* ===== الأمان: كابشنز مرتبة، شريط ثقة، وتحذير Caps Lock ===== */
+@S [class*="st-key-auth_tabs"] [data-testid="stCaptionContainer"] { font-size: 12.5px; }
+@S .auth-trust { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 11px 13px; border-radius: 12px; border: 1px dashed var(--au-border);
+    font-size: 12px; line-height: 1.55; color: var(--au-muted); animation: auFade 0.6s ease 0.5s both; }
+@S .auth-trust svg { flex: none; width: 17px; height: 17px; margin-top: 1px; color: #34D399; animation: auShield 3s ease-in-out infinite; }
+html body.gc-caps-on .stApp:has(.auth-head) [data-testid="stTextInput"]:has(input[type="password"]):focus-within::after { content: "Caps Lock is on"; display: block; margin-top: 6px;
+    font: 600 12px 'Inter', sans-serif; color: #FBBF24; animation: auFade 0.2s ease both; }
+
+/* ===== نص الحقول ===== */
+@S [data-testid="stTextInput"] input { padding-left: 16px !important; }
+@S [data-testid="stTextInput"] input::placeholder { color: var(--au-muted) !important; -webkit-text-fill-color: var(--au-muted) !important; opacity: 0.38 !important; font-weight: 400; transition: opacity 0.2s ease; }
+@S [data-testid="stTextInput"] input:focus::placeholder { opacity: 0.18 !important; }
+
+/* ===== شرائح الهيرو ===== */
+@S .ah-chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 34px; animation: auFade 0.6s ease 0.9s both; }
+@S .ah-chips span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font: 600 12.5px 'Inter', 'Cairo', sans-serif; color: #E9D5FF;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(196,181,253,0.18); animation: auBob 5s ease-in-out infinite; transition: background 0.25s ease, border-color 0.25s ease; }
+@S .ah-chips span:nth-child(2) { animation-delay: 0.7s; }
+@S .ah-chips span:nth-child(3) { animation-delay: 1.4s; }
+@S .ah-chips span:hover { background: rgba(139,92,246,0.25); border-color: rgba(196,181,253,0.5); }
+@S .ah-chips svg { width: 15px; height: 15px; color: #C4B5FD; }
+
+/* ===== حركة الهيرو الإضافية ===== */
+@S .ah-glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(380px circle at var(--mx, 78%) var(--my, 22%), rgba(167,139,250,0.20), transparent 62%); }
+@S .ah-dots { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+@S .ah-dots i { position: absolute; bottom: -12px; width: 4px; height: 4px; border-radius: 50%; background: rgba(233,213,255,0.8); box-shadow: 0 0 10px rgba(216,180,254,0.9); opacity: 0; animation: auRise 10s linear infinite; }
+@S .ah-dots i:nth-child(1) { left: 8%; animation-delay: 0s; }
+@S .ah-dots i:nth-child(2) { left: 20%; animation-delay: 2.4s; animation-duration: 12s; width: 3px; height: 3px; }
+@S .ah-dots i:nth-child(3) { left: 34%; animation-delay: 5s; }
+@S .ah-dots i:nth-child(4) { left: 47%; animation-delay: 1.2s; animation-duration: 13s; width: 5px; height: 5px; }
+@S .ah-dots i:nth-child(5) { left: 60%; animation-delay: 6.5s; }
+@S .ah-dots i:nth-child(6) { left: 72%; animation-delay: 3.4s; animation-duration: 11s; width: 3px; height: 3px; }
+@S .ah-dots i:nth-child(7) { left: 84%; animation-delay: 8s; }
+@S .ah-dots i:nth-child(8) { left: 93%; animation-delay: 4.2s; animation-duration: 14s; }
+@S .ah-step i { background-image: none !important; background-color: #1B1136; animation: auCycle 9s ease-in-out infinite !important; }
+@S .ah-step:nth-child(1) i { animation-delay: 0s !important; }
+@S .ah-step:nth-child(2) i { animation-delay: 3s !important; }
+@S .ah-step:nth-child(3) i { animation-delay: 6s !important; }
+@S [class*="st-key-auth_tabs"] [data-testid="stCaptionContainer"] { margin: 2px 0 !important; }
+@S [class*="st-key-auth_tabs"] [data-testid="stCaptionContainer"] p { color: var(--au-muted) !important; }
+@media (max-width: 900px) { @S .auth-title { font-size: 24px; } }
+@media (prefers-reduced-motion: reduce) { @S *, @S *::before, @S *::after { animation: none !important; transition: none !important; } }
+</style>
+"""
+
+
+def _auth_css():
+    light = st.session_state.get("theme", "dark") == "light"
+    if light:
+        vals = dict(FIELD="#FFFFFF", BORDER="rgba(109,40,217,0.18)", CARD="#FFFFFF", LABEL="#3B2F5C", MUTED="#6B6585", HOVER="#5B21B6", FOCUS="#5B21B6",
+                    TABBG="rgba(109,40,217,0.06)", SHADOW="0 24px 50px -28px rgba(76,29,149,0.35)", PAGEBG="")
+    else:
+        vals = dict(FIELD="rgba(10,6,24,0.60)", BORDER="rgba(196,181,253,0.16)",
+                    CARD="linear-gradient(180deg, rgba(255,255,255,0.055), rgba(255,255,255,0.022))",
+                    LABEL="#D6CFEE", MUTED="#A69DB8", HOVER="#E9D5FF", FOCUS="#C4B5FD", TABBG="rgba(255,255,255,0.045)",
+                    SHADOW="0 30px 60px -30px rgba(6,3,20,0.85)",
+                    PAGEBG="background: radial-gradient(60vmax 50vmax at 4% 0%, rgba(124,58,237,0.30), transparent 62%), "
+                           "radial-gradient(50vmax 46vmax at 100% 100%, rgba(147,51,234,0.16), transparent 60%), #0B0718 !important;")
+    css = _AUTH_CSS_TEMPLATE
+    for k, v in vals.items():
+        css = css.replace(f"__{k}__", v)
+    return css.replace("@S", "html body .stApp:has(.auth-head)")
+
+
+def _caps_lock_watch():
+    """بيحط كلاس على الصفحة لما Caps Lock يتفتح، والـ CSS بيطلّع تحذير تحت حقل الباسورد."""
+    if st.session_state.get("_caps_js"):
+        return
+    st.session_state["_caps_js"] = True
+    try:
+        import streamlit.components.v1 as components
+        components.html(
+            "<script>(function(){try{var P=window.parent,D=P.document;if(P.__gcFx2)return;P.__gcFx2=true;"
+            "function f(e){try{D.body.classList.toggle('gc-caps-on',!!(e.getModifierState&&e.getModifierState('CapsLock')));}catch(x){}}"
+            "D.addEventListener('keydown',f,true);D.addEventListener('keyup',f,true);"
+            "var raf=0;D.addEventListener('mousemove',function(e){if(raf)return;raf=P.requestAnimationFrame(function(){raf=0;"
+            "var h=D.querySelector('.auth-hero');if(!h)return;var r=h.getBoundingClientRect();"
+            "h.style.setProperty('--mx',(e.clientX-r.left)+'px');h.style.setProperty('--my',(e.clientY-r.top)+'px');});},true);"
+            "}catch(e){}})();</script>", height=1)
+    except Exception:
+        pass
+
+
+_SHIELD_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+               '<path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/><path d="M9 12l2 2 4-4"/></svg>')
+
+
+def _set_auth_mode(mode):
+    st.session_state["auth_screen_mode"] = mode
+
+
+def _toggle_admin_form():
+    st.session_state["auth_show_admin"] = not st.session_state.get("auth_show_admin", False)
+
+
+_LOCK_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
+             '<rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>')
+
+
 def auth_screen():
+    md(_auth_css())
+    _caps_lock_watch()
     left, right = st.columns([1.05, 1.0], gap="large")
 
     with left:
@@ -2600,6 +3874,8 @@ def auth_screen():
         md("""
         <div class="auth-hero">
         <div class="ah-ring ah-r1"></div><div class="ah-ring ah-r2"></div>
+        <div class="ah-glow"></div>
+        <div class="ah-dots"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
         <div class="ah-body">
         <h1 class="ah-title">Find the training that fits you.</h1>
         <p class="ah-sub">Pick your interests, explore every track, and get matched with the right training from doctors you can trust.</p>
@@ -2608,18 +3884,27 @@ def auth_screen():
         <div class="ah-step"><i></i><div><b>Get matched</b><span>See trainings picked for you, with video lessons and PDF handouts.</span></div></div>
         <div class="ah-step"><i></i><div><b>Learn at your pace</b><span>Subscribe from your wallet, track your progress and earn a certificate.</span></div></div>
         </div>
+        <div class="ah-chips">
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M10 8.5l5 3.5-5 3.5z"/></svg>Video lessons</span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg>PDF handouts</span>
+        <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="9" r="5"/><path d="M9 13.5L7.5 21l4.5-2.5 4.5 2.5L15 13.5"/></svg>Certificates</span>
+        </div>
         </div>
         </div>
         """)
 
     with right:
         _logo = logo_src(128)
-        if _logo:
-            md(f'<div style="padding:10px 10px 0;"><img class="login-logo" src="{_logo}" alt="G CODE"></div>')
-        md("""
+        _logo_html = f'<img class="login-logo" src="{_logo}" alt="G CODE">' if _logo else ""
+        md(f"""
         <div class="auth-head">
+        <div class="auth-brand">
+        {_logo_html}
+        <div>
         <div class="auth-title">Welcome to G CODE</div>
         <div class="auth-sub">Sign in, or create an account to start learning.</div>
+        </div>
+        </div>
         </div>
         """)
 
@@ -2630,130 +3915,146 @@ def auth_screen():
         if google_configured():
             google_button()
 
-        tab_login, tab_register, tab_admin = st.tabs(["Sign in", "Create account", "Admin"])
+        with st.container(key="auth_tabs"):
+            auth_mode = st.session_state.get("auth_screen_mode", "Sign in")
+            with st.container(key="auth_mode"):
+                c_login, c_reg = st.columns(2, gap="small")
+                c_login.button("Sign in", key="auth_sw_login", use_container_width=True,
+                               type="primary" if auth_mode == "Sign in" else "secondary",
+                               on_click=_set_auth_mode, args=("Sign in",))
+                c_reg.button("Create account", key="auth_sw_register", use_container_width=True,
+                             type="primary" if auth_mode == "Create account" else "secondary",
+                             on_click=_set_auth_mode, args=("Create account",))
 
-        # ---------------- تسجيل الدخول ----------------
-        with tab_login:
-            spacer(10)
-            with st.form("login_form"):
-                email = st.text_input("Email or phone number",
-                                      placeholder="name@example.com or 01012345678")
-                password = st.text_input("Password", type="password",
-                                         placeholder="Enter your password")
-                submitted = st.form_submit_button("Sign in", use_container_width=True)
 
-            if submitted:
-                st.session_state.pop("unverified_email", None)
-                if not email or not password:
-                    st.warning("Please enter your email or phone number and your password.")
+            # ---------------- تسجيل الدخول ----------------
+            if auth_mode == "Sign in":
+                spacer(10)
+                with st.form("login_form"):
+                    email = st.text_input("Email or phone number",
+                                          placeholder="name@example.com or 01012345678", **_ac("username"))
+                    password = st.text_input("Password", type="password",
+                                             placeholder="Enter your password", **_ac("current-password"))
+                    submitted = st.form_submit_button("Sign in", type="primary", use_container_width=True)
+
+                if submitted:
+                    st.session_state.pop("unverified_email", None)
+                    if not email or not password:
+                        st.warning("Please enter your email or phone number and your password.")
+                    else:
+                        status = login_user(email, password)
+                        if status == "ok":
+                            st.session_state["_auth_welcome"] = "login"
+                            st.rerun()
+                        elif status == "locked":
+                            st.error(lock_message(login_lock_remaining(login_key(email))))
+                        elif status == "unverified":
+                            st.warning("Please confirm your email first. We sent you a link when you created the account.")
+                        else:
+                            st.error("Incorrect email, phone number or password.")
+
+                if st.session_state.get("unverified_email"):
+                    if st.button("Send the confirmation email again", key="resend_verify", use_container_width=True):
+                        ok_mail, msg_mail = resend_verification(st.session_state["unverified_email"])
+                        (st.success if ok_mail else st.error)(msg_mail)
+
+                if mail_enabled():
+                    with st.expander("Forgot your password?"):
+                        with st.form("forgot_form"):
+                            forgot_email = st.text_input("Your email address", placeholder="name@example.com")
+                            asked = st.form_submit_button("Send reset link", use_container_width=True)
+                        if asked:
+                            if forgot_email.strip():
+                                request_password_reset(forgot_email)
+                            st.success("If this email is registered, a reset link is on its way. Check your inbox.")
                 else:
-                    status = login_user(email, password)
+                    st.caption("Forgot your password? Ask the admin to reset it for you.")
+                st.caption("New here? Open the Create account tab. It takes less than a minute.")
+                md(f'<div class="auth-trust">{_SHIELD_SVG}<span>Your password is stored hashed, never as plain text. '
+                   f'After {LOGIN_MAX_FAILS} wrong attempts the account locks for {LOGIN_LOCK_SECONDS // 60} minutes.</span></div>')
+
+            # ---------------- إنشاء حساب ----------------
+            if auth_mode == "Create account":
+                spacer(6)
+                md("""
+                <div class="reg-steps">
+                <div class="reg-step on"><i>1</i><span>Create account</span></div>
+                <div class="reg-line"></div>
+                <div class="reg-step"><i>2</i><span>Build your profile</span></div>
+                <div class="reg-line"></div>
+                <div class="reg-step"><i>3</i><span>Start learning</span></div>
+                </div>
+                """)
+                role = st.radio("I am a", ["Student", "Doctor"], horizontal=True, key="reg_role")
+                md(f'<div class="reg-note">{"Find trainings picked for you, subscribe from your wallet and earn certificates." if role == "Student" else "Publish video playlists with PDF handouts and teach students across the platform."}</div>')
+                name = st.text_input("Full name", placeholder="Your full name", key="reg_name", **_ac("name"))
+                email = st.text_input("Email address", placeholder="name@example.com", key="reg_email", **_ac("email"))
+                if email.strip():
+                    good_mail = bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email.strip()))
+                    md(f'<div class="auth-hint {"ok" if good_mail else "bad"}">{"This email looks good." if good_mail else "Enter a valid email address."}</div>')
+                password = st.text_input("Password", type="password", placeholder="At least 8 characters", key="reg_pw", **_ac("new-password"))
+                confirm = st.text_input("Confirm password", type="password", placeholder="Repeat your password", key="reg_pw2", **_ac("new-password"))
+                if password or confirm:
+                    md(_pw_meter_html(password, confirm))
+                invite = ""
+                if role == "Student":
+                    with st.expander("Have an invite code from a friend?"):
+                        invite = st.text_input("Invite code", placeholder="GC3EF", key="reg_invite",
+                                               help="You and your friend both get a wallet bonus after your first top-up.")
+
+                if st.button("Create account", key="reg_submit", type="primary", use_container_width=True):
+                    if not all([name.strip(), email.strip(), password, confirm]):
+                        st.warning("Please complete all fields.")
+                    elif password != confirm:
+                        st.error("Passwords do not match.")
+                    elif invite.strip() and not student_from_ref_code(invite):
+                        st.error("This invite code is not valid. Check it, or clear the field.")
+                    else:
+                        ok, message = register_user(
+                            name, email, password,
+                            "student" if role == "Student" else "doctor",
+                        )
+                        if ok:
+                            if invite.strip() and role == "Student":
+                                new_u = one("SELECT id FROM users WHERE email=?", (email.strip().lower(),))
+                                if new_u:
+                                    apply_invite_code(int(new_u["id"]), invite)
+                        if ok and message == "verify_email":
+                            st.success("Account created. We sent a confirmation link to your email. "
+                                       "Open it, then sign in.")
+                        elif ok:
+                            st.session_state["_auth_welcome"] = "register"
+                            st.rerun()
+                        else:
+                            st.error(message)
+                st.caption("Already have an account? Open the Sign in tab. After this step we ask a few questions to build your profile.")
+
+        # ---------------- الأدمن: رابط صغير تحت الكارت بدل تاب ----------------
+        admin_open = st.session_state.get("auth_show_admin", False)
+        st.button("Hide admin sign in" if admin_open else "Admin sign in", key="auth_admin_link",
+                  icon=":material/lock:", on_click=_toggle_admin_form)
+
+        if admin_open:
+            with st.container(key="auth_admin_box"):
+                md(f'<div class="auth-admin-title">{_LOCK_SVG}<span>Admin access</span></div>')
+                with st.form("admin_form"):
+                    code = st.text_input("Admin code", type="password",
+                                         placeholder="Enter the admin code", **_ac("off"))
+                    submitted = st.form_submit_button("Enter admin panel", type="primary",
+                                                      use_container_width=True)
+
+                if submitted:
+                    status = admin_login(code)
                     if status == "ok":
-                        st.session_state["_auth_welcome"] = "login"
                         st.rerun()
                     elif status == "locked":
-                        st.error(lock_message(login_lock_remaining(login_key(email))))
-                    elif status == "unverified":
-                        st.warning("Please confirm your email first. We sent you a link when you created the account.")
+                        st.error("Too many attempts. Please try again in a minute.")
+                    elif status == "unset":
+                        st.error("Admin access is not set up. Set the GCODE_ADMIN_CODE "
+                                 "environment variable (or add it to .streamlit/secrets.toml) "
+                                 "and restart the app.")
                     else:
-                        st.error("Incorrect email, phone number or password.")
-
-            if st.session_state.get("unverified_email"):
-                if st.button("Send the confirmation email again", key="resend_verify", use_container_width=True):
-                    ok_mail, msg_mail = resend_verification(st.session_state["unverified_email"])
-                    (st.success if ok_mail else st.error)(msg_mail)
-
-            if mail_enabled():
-                with st.expander("Forgot your password?"):
-                    with st.form("forgot_form"):
-                        forgot_email = st.text_input("Your email address", placeholder="name@example.com")
-                        asked = st.form_submit_button("Send reset link", use_container_width=True)
-                    if asked:
-                        if forgot_email.strip():
-                            request_password_reset(forgot_email)
-                        st.success("If this email is registered, a reset link is on its way. Check your inbox.")
-            else:
-                st.caption("Forgot your password? Ask the admin to reset it for you.")
-            st.caption("New here? Open the Create account tab. It takes less than a minute.")
-
-        # ---------------- إنشاء حساب ----------------
-        with tab_register:
-            spacer(6)
-            md("""
-            <div class="reg-steps">
-            <div class="reg-step on"><i>1</i><span>Create account</span></div>
-            <div class="reg-line"></div>
-            <div class="reg-step"><i>2</i><span>Build your profile</span></div>
-            <div class="reg-line"></div>
-            <div class="reg-step"><i>3</i><span>Start learning</span></div>
-            </div>
-            """)
-            role = st.radio("I am a", ["Student", "Doctor"], horizontal=True, key="reg_role")
-            md(f'<div class="reg-note">{"Find trainings picked for you, subscribe from your wallet and earn certificates." if role == "Student" else "Publish video playlists with PDF handouts and teach students across the platform."}</div>')
-            name = st.text_input("Full name", placeholder="Your full name", key="reg_name")
-            email = st.text_input("Email address", placeholder="name@example.com", key="reg_email")
-            if email.strip():
-                good_mail = bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email.strip()))
-                md(f'<div class="auth-hint {"ok" if good_mail else "bad"}">{"This email looks good." if good_mail else "Enter a valid email address."}</div>')
-            password = st.text_input("Password", type="password", placeholder="At least 8 characters", key="reg_pw")
-            confirm = st.text_input("Confirm password", type="password", placeholder="Repeat your password", key="reg_pw2")
-            if password or confirm:
-                md(_pw_meter_html(password, confirm))
-            invite = ""
-            if role == "Student":
-                with st.expander("Have an invite code from a friend?"):
-                    invite = st.text_input("Invite code", placeholder="GC3EF", key="reg_invite",
-                                           help="You and your friend both get a wallet bonus after your first top-up.")
-
-            if st.button("Create account", key="reg_submit", type="primary", use_container_width=True):
-                if not all([name.strip(), email.strip(), password, confirm]):
-                    st.warning("Please complete all fields.")
-                elif password != confirm:
-                    st.error("Passwords do not match.")
-                elif invite.strip() and not student_from_ref_code(invite):
-                    st.error("This invite code is not valid. Check it, or clear the field.")
-                else:
-                    ok, message = register_user(
-                        name, email, password,
-                        "student" if role == "Student" else "doctor",
-                    )
-                    if ok:
-                        if invite.strip() and role == "Student":
-                            new_u = one("SELECT id FROM users WHERE email=?", (email.strip().lower(),))
-                            if new_u:
-                                apply_invite_code(int(new_u["id"]), invite)
-                    if ok and message == "verify_email":
-                        st.success("Account created. We sent a confirmation link to your email. "
-                                   "Open it, then sign in.")
-                    elif ok:
-                        st.session_state["_auth_welcome"] = "register"
-                        st.rerun()
-                    else:
-                        st.error(message)
-            st.caption("Already have an account? Open the Sign in tab. After this step we ask a few questions to build your profile.")
-
-        # ---------------- الأدمن ----------------
-        with tab_admin:
-            spacer(10)
-            with st.form("admin_form"):
-                code = st.text_input("Admin code", type="password",
-                                     placeholder="Enter the admin code")
-                submitted = st.form_submit_button("Enter admin panel",
-                                                  use_container_width=True)
-
-            if submitted:
-                status = admin_login(code)
-                if status == "ok":
-                    st.rerun()
-                elif status == "locked":
-                    st.error("Too many attempts. Please try again in a minute.")
-                elif status == "unset":
-                    st.error("Admin access is not set up. Set the GCODE_ADMIN_CODE "
-                             "environment variable (or add it to .streamlit/secrets.toml) "
-                             "and restart the app.")
-                else:
-                    st.error("Incorrect admin code.")
-
+                        st.error("Incorrect admin code.")
 
 # =====================================================
 # 7. ONBOARDING  (WIZARD + LIVE PREVIEW)
@@ -2785,6 +4086,8 @@ def complete_onboarding(user_id, role, data):
                 values + (user_id, now),
             )
         write("UPDATE users SET phone=? WHERE id=?", (data["phone"], user_id))
+        if data.get("quiz_result"):
+            write("UPDATE students SET quiz_result=? WHERE user_id=?", (data["quiz_result"], user_id))
 
     elif role == "doctor":
         values = (
@@ -2816,7 +4119,7 @@ def complete_onboarding(user_id, role, data):
         return False
 
     write("UPDATE users SET onboarding_complete=1 WHERE id=?", (user_id,))
-    st.session_state.user = dict(one("SELECT * FROM users WHERE id=?", (user_id,)))
+    st.session_state.user = _session_user(one("SELECT * FROM users WHERE id=?", (user_id,)))
     return True
 
 
@@ -2839,8 +4142,16 @@ GENERIC_SKILLS = ["Communication", "Teamwork", "Problem Solving",
 STUDENT_STEPS = [
     ("About you", "Tell us about your studies", "Your university and level help us pick the right trainings."),
     ("Interests", "What are you interested in?", "Write your interests or tap a suggestion. We use them to recommend tracks."),
-    ("Track", "Choose your track", "Here are all the tracks. Pick the one you want to train in."),
+] + ([
+    ("Your style", "How do you like to work?", "There are no right or wrong answers. Pick what feels most like you."),
+    ("Quick skills", "A few mini challenges", "Short puzzles and one open question. Choose Not sure if you want to skip one."),
+] if pretest else []) + [
+    ("Track", "Choose your track",
+     "Here are all the tracks. The ones that fit your answers are marked, and the rest are still open to you."
+     if pretest else "Here are all the tracks. Pick the one you want to train in."),
 ]
+TRACK_STEP = len(STUDENT_STEPS) - 1
+QUIZ_STEPS = {2: "style", 3: "skills"} if pretest else {}
 DOCTOR_STEPS = [
     ("Basics", "Who are you?", "Your title and institution build trust with students."),
     ("Expertise", "What do you teach?", "Choose your specialty track and the topics you train students on."),
@@ -2853,13 +4164,13 @@ REQUIRED_FIELDS = {
     "student": {0: [("phone", "Please enter your phone number."),
                     ("university", "Please enter your university or college.")],
                 1: [("interests", "Add at least one interest to continue.")],
-                2: [("track", "Please choose a track to finish.")]},
+                TRACK_STEP: [("track", "Please choose a track to finish.")]},
     "doctor": {0: [("institution", "Please enter your university or institution.")]},
 }
 
 # الجزء اللي بيتنور في كارت المعاينة حسب الخطوة الحالية
 PREVIEW_FOCUS = {
-    "student": {0: {"head"}, 1: {"interests"}, 2: {"track"}},
+    "student": {0: {"head"}, 1: {"interests"}, **{k: {"style"} for k in QUIZ_STEPS}, TRACK_STEP: {"track"}},
     "doctor": {0: {"head"}, 1: {"expertise"}, 2: {"about"}},
 }
 
@@ -3107,6 +4418,9 @@ def student_preview(user, d, focus):
     head = person_head(focus, initials_of(name), name,
                        ob_or_placeholder(university, "Your university"), line2_html)
 
+    qres = quiz_result_for(d)
+    style_block = (ob_block("style", focus, _qt("Your style", "أسلوبك"),
+                            pretest.preview_html(d.get("quiz") or {}, TRACK_KEYWORDS)) if pretest else "")
     interests_block = ob_block(
         "interests", focus, "Interests",
         ob_tags(interests, 8) or '<span class="ob-ph">Your interests will appear here</span>')
@@ -3117,7 +4431,7 @@ def student_preview(user, d, focus):
         track_html = '<span class="ob-ph">Your track will appear here</span>'
     trainings_html = ""
     if track or interests:
-        recs = recommend_trainings({"track": track, "interests": interests}, limit=3)
+        recs = recommend_trainings({"track": track, "interests": interests, "quiz_result": qres}, limit=3)
         if not recs.empty:
             items = "".join(
                 f'<div class="ob-train"><span>{esc(r["title"])}</span>'
@@ -3129,12 +4443,12 @@ def student_preview(user, d, focus):
                               'No trainings in this track yet.</div>')
     track_block = ob_block("track", focus, "Your track", track_html + trainings_html)
 
-    done = sum(1 for v in (university, major, interests, track) if v)
+    done = sum(1 for v in (university, major, interests, track) if v) + (1 if qres else 0)
     return f"""
     <div class="ob-preview">
     <div class="ob-live"><i></i>Live preview</div>
-    {head}{interests_block}{track_block}
-    {ob_footer(done, 4)}
+    {head}{interests_block}{style_block}{track_block}
+    {ob_footer(done, 5 if pretest else 4)}
     </div>
     """
 
@@ -3180,34 +4494,81 @@ def ob_pick_track(track):
     st.session_state["ob_track"] = track
 
 
+def _pretest_skip(ob):
+    ob["step"], ob["dir"] = TRACK_STEP, "fwd"
+
+
+def pretest_step(step, ob):
+    """صفحة من الاختبار القبلي جوه معالج إنشاء البروفايل."""
+    store = ob["data"].setdefault("quiz", {})
+    if not pretest.REQUIRED:
+        st.button(_qt("Skip the quiz", "تخطي الاختبار"), key="ob_quiz_skip",
+                  on_click=_pretest_skip, args=(ob,))
+    pretest.render_group(QUIZ_STEPS[step], store, "ob_q")
+
+
+def _track_grid(items, tracks, counts, selected, qres):
+    for i in range(0, len(items), 2):
+        cols = st.columns(2)
+        for col, r in zip(cols, items[i:i + 2]):
+            track = r["track"]
+            idx = tracks.index(track)
+            on = track == selected
+            n = counts.get(track, 0)
+            sample = ", ".join(SKILL_SUGGESTIONS.get(track, [])[:3])
+            badge = why = ""
+            if r["suitable"]:
+                label = _qt("Best match", "أفضل توافق") if r["best"] else _qt("Suitable for you", "مناسب ليك")
+                pct = f" \u00b7 {r['score']}%" if qres else ""
+                badge = f'<span class="tr-badge">\u2713 {esc(label)}{pct}</span>'
+                if r.get("reason") and pretest:
+                    why = f'<div class="tr-why">{esc(pretest.t(r["reason"]))}</div>'
+            with col:
+                with st.container(key=f"ob_tr_{idx}{'__sel' if on else '__idle'}"):
+                    md(f"""
+                    <div class="tr-name">{esc(track)} {badge}</div>
+                    <div class="tr-meta">{n} training{'s' if n != 1 else ''}{(' \u2022 ' + esc(sample)) if sample else ''}</div>
+                    {why}
+                    """)
+                    st.button("Selected" if on else "Select this track",
+                              key=f"ob_trb_{idx}", on_click=ob_pick_track,
+                              args=(track,), use_container_width=True)
+
+
 def student_track_picker(ob):
-    """كل التراكات تظهر للطالب. الأنسب لاهتماماته بيتعلّم Recommended وبيطلع فوق."""
+    """كل التراكات تظهر للطالب. المناسب لإجاباته واهتماماته بيتعلّم Suitable for you وبيطلع فوق، وباقي التراكات تحته."""
     tracks = get_tracks()
     counts = training_counts_by_track()
-    ranked = rank_tracks(ob["data"].get("interests", ""), tracks)
+    interests = ob["data"].get("interests", "")
+    qres = quiz_result_for(ob["data"])
+    info = rank_tracks_ex(interests, tracks, qres)
 
     selected = st.session_state.get("ob_track") or ob["data"].get("track")
     if selected not in tracks:
         selected = None
     ob["data"]["track"] = selected
 
-    for i in range(0, len(ranked), 2):
-        cols = st.columns(2)
-        for col, (track, _score, recommended) in zip(cols, ranked[i:i + 2]):
-            idx = tracks.index(track)
-            on = track == selected
-            n = counts.get(track, 0)
-            sample = ", ".join(SKILL_SUGGESTIONS.get(track, [])[:3])
-            badge = '<span class="tr-badge">Recommended</span>' if recommended else ""
-            with col:
-                with st.container(key=f"ob_tr_{idx}{'__sel' if on else '__idle'}"):
-                    md(f"""
-                    <div class="tr-name">{esc(track)} {badge}</div>
-                    <div class="tr-meta">{n} training{'s' if n != 1 else ''}{(' • ' + esc(sample)) if sample else ''}</div>
-                    """)
-                    st.button("Selected" if on else "Select this track",
-                              key=f"ob_trb_{idx}", on_click=ob_pick_track,
-                              args=(track,), use_container_width=True)
+    if pretest:
+        pretest.css()
+    if qres:
+        pretest.render_summary(qres, info)
+        if info.get("confidence") == "low":
+            st.caption(_qt("Your answers pointed in different directions, so treat these as early suggestions. "
+                           "You can retake the quiz any time from My Profile.",
+                           "إجاباتك كانت في اتجاهات مختلفة، فاعتبر الترشيحات دي مبدئية. "
+                           "تقدر تعيد الاختبار في أي وقت من صفحة My Profile."))
+    suit = [r for r in info["rows"] if r["suitable"]]
+    rest = [r for r in info["rows"] if not r["suitable"]]
+    if suit:
+        md(f'<div class="qz-group">{esc(_qt("Suitable for you", "مناسب ليك"))}</div>'
+           f'<div class="qz-group-s">{esc(_qt("Based on your answers and interests.", "على حسب إجاباتك واهتماماتك."))}</div>')
+        _track_grid(suit, tracks, counts, selected, qres)
+    elif qres:
+        st.info(_qt("No single track stood out, so explore them all below.", "مفيش تراك واحد ظاهر بوضوح، فاستكشف كل التراكات تحت."))
+    if rest:
+        if suit:
+            md(f'<div class="qz-group">{esc(_qt("Other tracks", "باقي التراكات"))}</div>')
+        _track_grid(rest, tracks, counts, selected, qres)
 
 
 def student_step(step, ob):
@@ -3235,6 +4596,9 @@ def student_step(step, ob):
                 help="Separate interests with commas")
         ob_chip_suggestions("interests", INTEREST_SUGGESTIONS,
                             ob["data"].get("interests"))
+
+    elif step in QUIZ_STEPS:
+        pretest_step(step, ob)
 
     else:
         student_track_picker(ob)
@@ -3275,6 +4639,11 @@ def ob_validate(role, step, data, user_id=None):
         for field, message in REQUIRED_FIELDS[role].get(s, []):
             if not str(data.get(field) or "").strip():
                 return message
+    if role == "student" and pretest and pretest.REQUIRED:
+        for qs, group in QUIZ_STEPS.items():
+            if qs <= step and pretest.missing(data.get("quiz") or {}, group):
+                return _qt("Please answer every question on this page. Choose \u201cNot sure\u201d if you cannot decide.",
+                           "جاوب على كل الأسئلة في الصفحة دي. لو مش قادر تقرر اختار مش متأكد.")
     if role == "student":
         phone = normalize_phone(data.get("phone"))
         if not phone:
@@ -3294,7 +4663,7 @@ def ob_payload(role, d):
             "university": clean("university"),
             "level": d.get("level") or STUDY_LEVELS[0],
             "major": clean("major"), "interests": clean("interests"),
-            "track": d.get("track"),
+            "track": d.get("track"), "quiz_result": quiz_result_json(d),
         }
     return {
         "title": d.get("title") or ACADEMIC_TITLES[0],
@@ -3313,7 +4682,8 @@ def ob_nav(ob, user, role, step, total):
         ob["step"], ob["dir"] = step - 1, "back"
         st.rerun()
 
-    label = "Complete My Profile" if last else "Continue"
+    label = ("Complete My Profile" if last else
+             "See my matches" if (role == "student" and QUIZ_STEPS and step == TRACK_STEP - 1) else "Continue")
 
     if next_col.button(label, key="ob_next", use_container_width=True):
         error = ob_validate(role, step, ob["data"], user["id"])
@@ -3432,6 +4802,82 @@ def rank_tracks(interests, tracks):
     scored.sort(key=lambda x: (-x[1], x[2]))
     top = [t for t, s, _ in scored if s > 0][:3]
     return [(t, s, t in top) for t, s, _ in scored]
+
+
+def _qt(en, ar):
+    """نص بالإنجليزي/العربي حسب لغة الواجهة (لو الاختبار مش موجود بيرجع الإنجليزي)."""
+    return pretest.t({"en": en, "ar": ar}) if pretest else en
+
+
+def quiz_result_for(d):
+    """نتيجة الاختبار من إجابات المعالج (dict) أو None."""
+    return pretest.compute((d or {}).get("quiz"), TRACK_KEYWORDS) if pretest else None
+
+
+def quiz_result_json(d):
+    return pretest.to_json(quiz_result_for(d)) if pretest else None
+
+
+def _profile_quiz_json(profile):
+    try:
+        v = profile["quiz_result"]
+    except (KeyError, IndexError, TypeError):
+        return ""
+    return json.dumps(v, ensure_ascii=False) if isinstance(v, dict) else (v or "")
+
+
+@functools.lru_cache(maxsize=256)
+def _suitable_cached(quiz_json, interests, tracks):
+    res = pretest.parse(quiz_json) if quiz_json else None
+    if not res:
+        return ()
+    return tuple(pretest.suitable_scores(res, interests, list(tracks), TRACK_KEYWORDS).items())
+
+
+def suitable_track_scores(profile):
+    """{track: score} للتراكات المناسبة لطالب (من الاختبار + الاهتمامات). فاضي لو معملش الاختبار."""
+    if not pretest or profile is None:
+        return {}
+    qj = _profile_quiz_json(profile)
+    if not qj:
+        return {}
+    try:
+        interests = profile["interests"] or ""
+    except (KeyError, IndexError, TypeError):
+        interests = ""
+    return dict(_suitable_cached(qj, str(interests), tuple(get_tracks())))
+
+
+def rank_tracks_ex(interests, tracks, qres):
+    """ترتيب كل التراكات مع علامة المناسب. من غير الاختبار بيرجع للسلوك القديم."""
+    if pretest:
+        return pretest.analyze(qres, interests, tracks, TRACK_KEYWORDS)
+    rows = [{"track": t, "score": sc, "suitable": rec, "best": False, "reason": None}
+            for t, sc, rec in rank_tracks(interests, tracks)]
+    return {"rows": rows, "suitable": [r["track"] for r in rows if r["suitable"]], "best": None, "confidence": None}
+
+
+def tracks_strip(student):
+    """شريط التراكات في صفحة Trainings: المناسب بعلامة ✓ وباقي التراكات بعده. أو دعوة لعمل الاختبار."""
+    if not pretest or not student:
+        return
+    tracks = get_tracks()
+    res = pretest.parse(_profile_quiz_json(student))
+    if not res:
+        pretest.css()
+        md(f'<div class="qz-banner">{esc(_qt("Not sure which track fits you? Take the short quiz and we will mark the best ones.", "مش عارف أنهي تراك يناسبك؟ اعمل الاختبار القصير وهنعلّم لك الأنسب."))}</div>')
+        if st.button(_qt("Take the quiz", "ابدأ الاختبار"), key="trn_take_quiz"):
+            st.session_state.page = "My Profile"
+            st.rerun()
+        return
+    info = pretest.analyze(res, student["interests"] or "", tracks, TRACK_KEYWORDS)
+    section_title(_qt("Tracks for you", "التراكات المناسبة ليك"))
+    pretest.track_chips(info, tracks)
+
+
+def _track_label_fn(student):
+    names = set(suitable_track_scores(student)) if student else set()
+    return lambda t: ("\u2713 " + t) if t in names else t
 
 
 def get_tracks():
@@ -3582,6 +5028,7 @@ def recommend_trainings(profile, limit=None):
 
     track = profile["track"] or ""
     wanted = tokens(profile["interests"] or "")
+    suit = suitable_track_scores(profile)
 
     scores, reasons = [], []
     for _, c in trainings.iterrows():
@@ -3589,6 +5036,10 @@ def recommend_trainings(profile, limit=None):
         if track and c["track"] == track:
             score += 60
             why.append("Your chosen track")
+        if suit.get(c["track"]):
+            score += int(round(suit[c["track"]] * 0.3))
+            if not (track and c["track"] == track):
+                why.append(_qt("Suitable for you", "مناسب ليك"))
         overlap = wanted & tokens(f"{c['title']} {c['track']} {c['description'] or ''}")
         if overlap:
             score += min(len(overlap), 4) * 10
@@ -4614,6 +6065,8 @@ def training_card(course, student, mine, prefix, featured=False):
                     fav_button(sid, course_id, f"fav_tc{prefix}_{course_id}")
         with col1:
             top = f'<span class="tc-track">{esc(course["track"], "General")}</span>'
+            if student and not featured and course.get("track") in suitable_track_scores(student):
+                top += f'<span class="tc-suit">\u2713 {esc(_qt("Suitable for you", "مناسب ليك"))}</span>'
             if featured:
                 top += '<span class="tc-feat">Best match for you</span>'
             if match:
@@ -4661,7 +6114,7 @@ def training_card(course, student, mine, prefix, featured=False):
                 st.warning("This training is full.")
             else:
                 wallet_actions(course_id, course["title"], student["id"], f"{prefix}_{course_id}")
-                if st.button("Request Access", key=f"{prefix}_enroll_{course_id}",
+                if st.button("Request Access", key=f"{prefix}_enroll_{course_id}", type="primary",
                              use_container_width=True):
                     request_enrollment(course_id, student["id"])
                     st.rerun()
@@ -4939,8 +6392,8 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
     md(f"""
     <style>
     {base} {{ {paint} background-size: {size} !important; {extra} }}
-    {sel}:hover:not(:disabled) {{ {paint} background-size: {hsize} !important; transform: none; border-color: rgba(167,139,250,0.6); box-shadow: 0 18px 40px rgba(0,0,0,0.55); }}
-    {sel} {{ height: {height}px; min-height: {height}px; padding: 16px 18px !important; border-radius: 20px; border: 1px solid rgba(196,181,253,0.18); box-shadow: 0 10px 28px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.05); display: flex; align-items: flex-end; justify-content: flex-start; transition: background-size 1s ease, border-color 0.3s ease, box-shadow 0.35s ease; }}
+    {sel}:hover:not(:disabled) {{ {paint} background-size: {hsize} !important; transform: translateY(-5px) !important; border-color: rgba(167,139,250,0.6); box-shadow: 0 24px 48px -16px rgba(0,0,0,0.6), 0 0 0 1px rgba(167,139,250,0.25); }}
+    {sel} {{ transition: background-size 0.9s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.35s ease, box-shadow 0.35s ease, border-color 0.3s ease !important; height: {height}px; min-height: {height}px; padding: 16px 18px !important; border-radius: 20px; border: 1px solid rgba(196,181,253,0.18); box-shadow: 0 10px 28px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(255,255,255,0.05); display: flex; align-items: flex-end; justify-content: flex-start; transition: background-size 1s ease, border-color 0.3s ease, box-shadow 0.35s ease; }}
     {sel} p {{ font-size: 16px !important; font-weight: 700 !important; text-align: left !important; text-shadow: 0 2px 10px rgba(0,0,0,0.7); }}
     {sel} {{ justify-content: flex-start !important; text-align: left !important; }}
     {sel} > div, {sel} [data-testid="stMarkdownContainer"] {{ width: 100%; justify-content: flex-start !important; text-align: left !important; }}
@@ -5551,6 +7004,7 @@ def student_trainings_screen():
     """)
     inner_ad_slot("trn_top", 130)
     spacer(6)
+    tracks_strip(student)
 
     tab_for_you, tab_all = st.tabs(["For You", "Browse All"])
 
@@ -5570,7 +7024,7 @@ def student_trainings_screen():
         with st.container(key="tfilters"):
             c1, c2, c3, c4 = st.columns([2, 1, 1, 1])
             search = c1.text_input("Search", placeholder="Search by training or doctor...")
-            track_filter = c2.selectbox("Track", ["All Tracks"] + get_tracks())
+            track_filter = c2.selectbox("Track", ["All Tracks"] + get_tracks(), format_func=_track_label_fn(student))
             level_filter = c3.selectbox("Level", ["All Levels"] + levels)
             sort = c4.selectbox("Sort by", ["Newest", "Lowest price", "Highest price",
                                             "Earliest start"])
@@ -5764,6 +7218,10 @@ def edit_student_profile():
             write("UPDATE users SET phone=? WHERE id=?", (number, user["id"]))
             st.session_state.pop("otp_ok_profile", None)
             st.rerun()
+        spacer(8)
+
+    if pretest:
+        pretest.render_profile_panel(student, tracks, TRACK_KEYWORDS, write)
         spacer(8)
 
     with st.form("edit_student_profile"):
@@ -7392,7 +8850,7 @@ def training_page():
                 st.warning("This playlist is full.")
             else:
                 wallet_actions(tid, training["title"], student["id"], "tp")
-                if st.button("Request Access", key="tp_enroll", use_container_width=True):
+                if st.button("Request Access", key="tp_enroll", type="primary", use_container_width=True):
                     request_enrollment(tid, student["id"])
                     st.rerun()
 
@@ -7849,13 +9307,13 @@ SIDEBAR_VARS_DARK = """
 section[data-testid="stSidebar"] { --sb-ink: #B9AFD9; --sb-strong: #FFFFFF; --sb-dot: #150F24; --sb-dotline: rgba(196,181,253,0.22);
     --sb-rail: rgba(167,139,250,0.20); --sb-line: rgba(196,181,253,0.14); --sb-hover: rgba(255,255,255,0.045); --sb-row: rgba(139,92,246,0.26);
     --sb-halo: rgba(168,85,247,0.22); --sb-card: rgba(255,255,255,0.04); --sb-cardcore: #171127; --sb-track: rgba(255,255,255,0.09);
-    --sb-pill: rgba(255,255,255,0.11); --sb-pill-line: rgba(255,255,255,0.20); --sb-tool: rgba(255,255,255,0.05); }
+    --sb-pill: rgba(255,255,255,0.11); --sb-pill-line: rgba(255,255,255,0.20); --sb-tool: rgba(255,255,255,0.05); --sb-themeic: #FBBF24; --sb-bottombg: rgba(20,14,36,0.62); }
 """
 SIDEBAR_VARS_LIGHT = """
 section[data-testid="stSidebar"] { --sb-ink: #475569; --sb-strong: #0F172A; --sb-dot: #FFFFFF; --sb-dotline: rgba(15,23,42,0.18);
     --sb-rail: rgba(15,23,42,0.12); --sb-line: rgba(15,23,42,0.10); --sb-hover: rgba(15,23,42,0.05); --sb-row: rgba(124,58,237,0.12);
     --sb-halo: rgba(139,92,246,0.18); --sb-card: rgba(15,23,42,0.03); --sb-cardcore: #FFFFFF; --sb-track: rgba(15,23,42,0.08);
-    --sb-pill: rgba(15,23,42,0.06); --sb-pill-line: rgba(15,23,42,0.14); --sb-tool: rgba(15,23,42,0.04); }
+    --sb-pill: rgba(15,23,42,0.06); --sb-pill-line: rgba(15,23,42,0.14); --sb-tool: rgba(15,23,42,0.04); --sb-themeic: #6366F1; --sb-bottombg: rgba(255,255,255,0.78); }
 """
 
 SIDEBAR_ICONS_CSS = """
@@ -8017,7 +9475,160 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_wallet_btn"] but
 html body section[data-testid="stSidebar"] [class*="st-key-side_wallet"]:hover .sw-card, html body section[data-testid="stSidebar"] [class*="st-key-me_wrap"]:hover .side-me { border-color: rgba(196,181,253,0.42) !important; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .sw-card, html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_wallet"] { display: none !important; }
 
+/* ===== كروت السايدبار الصغيرة: نفس الحجم والمسافات والخطوط ===== */
+html body section[data-testid="stSidebar"] .side-card, html body section[data-testid="stSidebar"] .sw-card, html body section[data-testid="stSidebar"] .side-me { display: flex; align-items: center; box-sizing: border-box; min-height: 52px; margin: 8px 2px 0 !important; padding: 8px 12px !important; border-radius: 14px !important; }
+html body section[data-testid="stSidebar"] .side-card { gap: 11px; }
+html body section[data-testid="stSidebar"] .sc-ring { width: 38px; height: 38px; }
+html body section[data-testid="stSidebar"] .sc-ring::before { inset: 5px; }
+html body section[data-testid="stSidebar"] .sc-ring span { font-size: 10px; }
+html body section[data-testid="stSidebar"] .sc-text { gap: 1px; }
+html body section[data-testid="stSidebar"] .sc-text b { font-size: 13px; }
+html body section[data-testid="stSidebar"] .sc-text span { font-size: 11.5px; }
+html body section[data-testid="stSidebar"] .sw-card { justify-content: space-between; }
+html body section[data-testid="stSidebar"] .sw-k { font-size: 11.5px; }
+html body section[data-testid="stSidebar"] .sw-bal { margin-top: 1px; font-size: 15px; }
+html body section[data-testid="stSidebar"] .sw-go { font-size: 11.5px; }
+html body section[data-testid="stSidebar"] .side-me { gap: 10px; }
+html body section[data-testid="stSidebar"] .side-me-av { width: 32px; height: 32px; font-size: 13px; }
+html body section[data-testid="stSidebar"] .side-me-text b { font-size: 13px; }
+html body section[data-testid="stSidebar"] .side-me-text span { font-size: 11.5px; }
+html body section[data-testid="stSidebar"] .side-cont-h { margin: 14px 8px 6px; font-size: 12px; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-me { justify-content: center; min-height: 44px; padding: 6px 0 !important; border-color: transparent !important; }
+
+/* ===== دوك الأدوات: كبسولة واحدة فيها (تصغير المنيو، الدارك واللايت، الخروج) ===== */
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] { margin-top: 10px; padding: 4px; gap: 0 !important; border-radius: 16px; background: var(--sb-tool); box-shadow: inset 0 0 0 1px var(--sb-line), inset 0 1px 0 rgba(255,255,255,0.08); }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"] { gap: 4px !important; flex-wrap: nowrap; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button, html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button:focus:not(:hover):not(:active), html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button:active { min-height: 38px !important; height: 38px; padding: 0 !important; border-radius: 12px !important;
+    background: transparent !important; border: none !important; box-shadow: none !important; transform: none !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button:hover:not(:disabled) { background: var(--sb-hover) !important; box-shadow: none !important; transform: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button [data-testid="stIconMaterial"] { font-size: 21px !important; color: var(--sb-ink) !important; animation: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { color: var(--sb-strong) !important; animation: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_theme"][class] button [data-testid="stIconMaterial"] { color: var(--sb-themeic) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_logout"][class] button:hover:not(:disabled), html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_logout"][class] button:active { background: rgba(248,113,113,0.15) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_logout"][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { color: #F87171 !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"] { flex-direction: column; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stColumn"] { width: 100% !important; min-width: 0 !important; flex: 1 1 auto !important; }
+
+/* ===== إصلاح التداخل + سايدبار أكثر إحكاماً + أسفل ثابت (حساب + أدوات) ===== */
+html body section[data-testid="stSidebar"] [data-testid="stMarkdown"], html body section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button { min-height: 42px !important; }
+html body section[data-testid="stSidebar"] .side-group { margin: 16px 8px 6px 8px; }
+html body section[data-testid="stSidebar"] .side-brand { padding: 4px 6px 12px; margin-bottom: 4px; }
+html body section[data-testid="stSidebar"] .side-card { margin: 10px 2px 0 !important; }
+html body section[data-testid="stSidebar"] .side-cont-h { margin: 14px 8px 8px; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"] { position: sticky; bottom: 0; z-index: 20; margin-top: 12px; padding: 12px 2px 4px; gap: 8px !important;
+    background: linear-gradient(180deg, transparent 0, var(--sb-bottombg) 26px); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-radius: 0 0 20px 20px; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] { margin-top: 0; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct"] { position: relative; gap: 0 !important; }
+html body section[data-testid="stSidebar"] .acct { margin: 0 !important; padding: 0 !important; border-radius: 16px; overflow: hidden; }
+html body section[data-testid="stSidebar"] .acct-row { display: flex; align-items: center; gap: 10px; box-sizing: border-box; min-height: 46px; padding: 7px 12px; }
+html body section[data-testid="stSidebar"] .acct-wallet { justify-content: space-between; border-top: 1px solid var(--sb-line); }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct__w"] [class*="st-key-me_open"] { bottom: auto !important; height: 50% !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct__w"] [class*="st-key-side_wallet_btn"] { top: 50% !important; height: 50% !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-me_open"]:hover) .acct-me, html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-side_wallet_btn"]:hover) .acct-wallet { background: var(--sb-hover); }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .acct-wallet { display: none !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .acct-me { justify-content: center; padding: 6px 0; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_bottom"] { padding-left: 0; padding-right: 0; }
+
 @media (prefers-reduced-motion: reduce) { html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button [data-testid="stIconMaterial"] { animation: none !important; } }
+</style>
+"""
+
+
+SIDEBAR_POLISH_CSS = """
+<style>
+@property --sbang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@keyframes sbAng { to { --sbang: 360deg; } }
+@keyframes sbNudge { 0%, 100% { transform: translateX(0); } 40% { transform: translateX(-4px); } 70% { transform: translateX(2px); } }
+@keyframes sbBadge { 0% { box-shadow: 0 0 0 0 rgba(244,114,182,0.65); } 100% { box-shadow: 0 0 0 9px rgba(244,114,182,0); } }
+@keyframes sbPlay { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.2); } }
+@keyframes sbAv { 0% { box-shadow: 0 0 0 0 rgba(167,139,250,0.5); } 100% { box-shadow: 0 0 0 6px rgba(167,139,250,0); } }
+@keyframes sbSweepBar { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes sbRingGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(167,139,250,0); } 50% { box-shadow: 0 0 16px 1px rgba(167,139,250,0.38); } }
+@keyframes sbArrow { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
+@keyframes sbToast { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
+
+/* ===== 1) الفراغ: الشريط بيتمدد لآخر الشاشة، والحساب والأدوات لازقين في الأرض ===== */
+html body section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { display: flex !important; flex-direction: column; }
+html body section[data-testid="stSidebar"] [data-testid="stSidebarContent"] div:has([class*="st-key-side_panel"]) { display: flex !important; flex-direction: column; flex: 1 0 auto; min-height: 0; }
+html body section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { padding-bottom: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_panel"] { flex: 1 0 auto; display: flex; flex-direction: column; padding-bottom: 8px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_panel"] > div:has(> [class*="st-key-side_bottom"]) { margin-top: auto !important; position: sticky; bottom: 0; z-index: 20; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"] { margin-top: auto !important; padding: 14px 2px 8px !important; }
+
+/* ===== 2) الدوك: التلات أزرار متساويين ومتمركزين بفواصل رفيعة ===== */
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] { padding: 5px !important; border-radius: 18px !important; background: var(--sb-tool);
+    box-shadow: inset 0 0 0 1px var(--sb-line), inset 0 1px 0 rgba(255,255,255,0.08); }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"] { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 4px !important; align-items: stretch; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stColumn"] { position: relative; width: auto !important; min-width: 0 !important; flex: none !important; animation: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stColumn"] + [data-testid="stColumn"]::before { content: ""; position: absolute; left: -3px; top: 11px; bottom: 11px; width: 1px; background: var(--sb-line); pointer-events: none; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"] { grid-template-columns: 1fr; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stColumn"] + [data-testid="stColumn"]::before { left: 12px; right: 12px; top: -3px; bottom: auto; width: auto; height: 1px; }
+
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class][class] button { width: 100% !important; height: 42px !important; min-height: 42px !important; padding: 0 !important;
+    display: flex !important; align-items: center; justify-content: center !important; gap: 0 !important; border-radius: 13px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class][class] button > div { display: flex !important; align-items: center; justify-content: center !important; width: 100%; gap: 0 !important; margin: 0 !important; padding: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class][class] button [data-testid="stMarkdownContainer"],
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class][class] button p { display: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class][class] button [data-testid="stIconMaterial"] { display: inline-block; margin: 0 !important; font-size: 22px !important;
+    transition: transform 0.4s cubic-bezier(0.3, 1.4, 0.5, 1), color 0.2s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_collapse"][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { animation: sbNudge 0.6s ease !important; color: #C4B5FD !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_theme"][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { animation: none !important; transform: rotate(80deg) scale(1.15); }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_theme"][class][class] button:hover:not(:disabled) { background: rgba(251,191,36,0.12) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_logout"][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { animation: none !important; transform: translateX(3px); color: #F87171 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class][class] button:active:not(:disabled) [data-testid="stIconMaterial"] { transform: scale(0.82); }
+
+/* ===== 3) كارت الحساب والمحفظة ===== */
+html body section[data-testid="stSidebar"] .acct { transition: box-shadow 0.3s ease, border-color 0.3s ease; }
+html body section[data-testid="stSidebar"] .side-me-av { border-color: #A78BFA !important; animation: sbAv 3.2s ease-out infinite; }
+html body section[data-testid="stSidebar"] .sw-go::after { content: "\\2192"; display: inline-block; margin-left: 6px; transition: transform 0.25s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-side_wallet_btn"]:hover) .sw-go::after { animation: sbArrow 0.8s ease-in-out infinite; }
+html body section[data-testid="stSidebar"] .sw-bal { transition: transform 0.3s ease; display: inline-block; transform-origin: left; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-side_wallet_btn"]:hover) .sw-bal { transform: scale(1.06); }
+
+/* ===== 4) حركة القايمة ===== */
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"] button p { transition: transform 0.25s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-nav_"] button:hover:not(:disabled) p { transform: translateX(3px); }
+html body section[data-testid="stSidebar"] .nav-badge:not(.soft) { animation: sbBadge 2s ease-out infinite; }
+html body section[data-testid="stSidebar"] [class*="st-key-cont_side"] button [data-testid="stIconMaterial"] { animation: sbPlay 1.8s ease-in-out infinite; }
+html body section[data-testid="stSidebar"] .side-cont-bar i { position: relative; overflow: hidden; }
+html body section[data-testid="stSidebar"] .side-cont-bar i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,0.5), transparent); animation: sbSweepBar 2.2s ease-in-out infinite; }
+html body section[data-testid="stSidebar"] .sc-ring { animation: sbRingGlow 3s ease-in-out infinite; }
+html body section[data-testid="stSidebar"] .side-card { transition: transform 0.3s ease, border-color 0.3s ease; }
+html body section[data-testid="stSidebar"] .side-card:hover { transform: translateY(-2px); }
+</style>
+"""
+
+
+EXTRA_MOTION_CSS = """
+<style>
+/* ===== حركة الصفحة الرئيسية والكروت ===== */
+html body .stApp [class*="st-key-tcard_"] { transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s ease, border-color 0.3s ease !important; }
+html body .stApp [class*="st-key-tcard_"]:hover { transform: translateY(-5px) !important; box-shadow: 0 26px 48px -24px rgba(124,58,237,0.65) !important; }
+
+/* أماكن الإعلانات: حدود منوّرة بتلف بالراحة + رفع خفيف */
+html body .stApp .ad-slot { transition: transform 0.3s ease, box-shadow 0.3s ease; }
+html body .stApp .ad-slot::before { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none;
+    background: conic-gradient(from var(--sbang), rgba(167,139,250,0.04), rgba(167,139,250,0.7), rgba(217,70,239,0.45), rgba(167,139,250,0.04) 70%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: sbAng 7s linear infinite; }
+html body .stApp .ad-slot:hover { transform: translateY(-4px); box-shadow: 0 22px 44px -22px rgba(124,58,237,0.6); }
+
+/* الشارات والجرس والإشعارات */
+html body .stApp .tag { transition: transform 0.2s ease, background 0.2s ease; }
+html body .stApp .tag:hover { transform: translateY(-2px) scale(1.04); }
+html body .stApp [class*="st-key-top_bell"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { animation: mWiggle 0.6s ease !important; }
+html body .stApp [class*="st-key-top_theme"] button [data-testid="stIconMaterial"] { display: inline-block; transition: transform 0.45s cubic-bezier(0.3, 1.4, 0.5, 1); }
+html body .stApp [class*="st-key-top_theme"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { transform: rotate(80deg) scale(1.15); }
+html body .stApp [data-testid="stToast"] { animation: sbToast 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+html body .stApp [role="dialog"] { animation: mPop 0.35s ease both; }
+html body .stApp div[data-baseweb="input"] { transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+html body .stApp div[data-baseweb="input"]:focus-within { box-shadow: 0 0 0 3px rgba(167,139,250,0.2); }
+
+@media (prefers-reduced-motion: reduce) {
+    html body section[data-testid="stSidebar"] *, html body section[data-testid="stSidebar"] *::before, html body section[data-testid="stSidebar"] *::after,
+    html body .stApp .ad-slot::before, html body .stApp [data-testid="stToast"], html body .stApp [role="dialog"] { animation: none !important; transition: none !important; }
+}
 </style>
 """
 
@@ -8035,6 +9646,8 @@ def app_nav(user):
 
     _light = st.session_state.get("theme", "dark") == "light"
     md(SIDEBAR_ICONS_CSS.replace("/*VARS*/", SIDEBAR_VARS_LIGHT if _light else SIDEBAR_VARS_DARK))
+    md(SIDEBAR_POLISH_CSS)
+    md(EXTRA_MOTION_CSS)
     mini = st.session_state.get("nav_mini", False)
     pending = 0
     pay_waiting = 0
@@ -8102,46 +9715,35 @@ def app_nav(user):
             <div class="sc-text"><b>{int(done)} of {int(total)}</b><span>{esc(label_text)}</span></div>
             </div>
             """)
-            if role == "student" and not mini and my_student_id():
-                with st.container(key="side_wallet"):
-                    md(f"""
-                    <div class="sw-card">
-                    <div><span class="sw-k">Wallet</span><span class="sw-bal">EGP {wallet_n:,}</span></div>
-                    <span class="sw-go">Add funds</span>
-                    </div>
-                    """)
-                    if st.button("Open wallet", key="side_wallet_btn", help="Open your wallet"):
-                        st.session_state.page = "Wallet"
-                        st.rerun()
             _nm = str(user.get("name") or "").strip()
             _role_label = {"student": "Student", "doctor": "Doctor", "admin": "Admin"}.get(role, str(role or "").title())
-            with st.container(key="me_wrap"):
-                md(f"""
-                <div class="side-me">
-                <div class="side-me-av">{esc((_nm[:1] or "G").upper())}</div>
-                <div class="side-me-text"><b>{esc(_nm or "Guest")}</b><span>{esc(_role_label)}</span></div>
-                </div>
-                """)
-                if "My Profile" in menu and st.button("Open my profile", key="me_open", help="Open my profile"):
-                    st.session_state.page = "My Profile"
-                    st.rerun()
-            spacer(2)
+            _has_wallet = role == "student" and not mini and bool(my_student_id())
             light = st.session_state.get("theme", "dark") == "light"
-            t1, t2, t3, t4 = st.columns(4)
-            t1.button("Menu size", key="tool_collapse",
-                      icon=":material/menu:" if mini else ":material/menu_open:",
-                      on_click=toggle_nav, help="Expand the menu" if mini else "Collapse the menu",
-                      use_container_width=True)
-            t2.button("Hide", key="tool_hide", icon=":material/left_panel_close:",
-                      on_click=show_sidebar_menu, args=(False,), help="Hide the menu",
-                      use_container_width=True)
-            t3.button("Theme", key="tool_theme",
-                      icon=":material/dark_mode:" if light else ":material/light_mode:",
-                      on_click=toggle_theme, help="Dark mode" if light else "Light mode",
-                      use_container_width=True)
-            if t4.button("Logout", key="tool_logout", icon=":material/logout:",
-                         help="Logout", use_container_width=True):
-                logout()
+            with st.container(key="side_bottom"):
+                with st.container(key="side_acct" + ("__w" if _has_wallet else "")):
+                    _wallet_row = (f"""<div class="acct-row acct-wallet"><div><span class="sw-k">Wallet</span><span class="sw-bal">EGP {wallet_n:,}</span></div>"""
+                                   f"""<span class="sw-go">Add funds</span></div>""") if _has_wallet else ""
+                    md(f"""<div class="acct"><div class="acct-row acct-me"><div class="side-me-av">{esc((_nm[:1] or "G").upper())}</div>"""
+                       f"""<div class="side-me-text"><b>{esc(_nm or "Guest")}</b><span>{esc(_role_label)}</span></div></div>{_wallet_row}</div>""")
+                    if "My Profile" in menu and st.button("Open my profile", key="me_open", help="Open my profile"):
+                        st.session_state.page = "My Profile"
+                        st.rerun()
+                    if _has_wallet and st.button("Open wallet", key="side_wallet_btn", help="Open your wallet"):
+                        st.session_state.page = "Wallet"
+                        st.rerun()
+                with st.container(key="side_dock"):
+                    t1, t2, t3 = st.columns(3, gap="small")
+                    t1.button("Menu size", key="tool_collapse",
+                              icon=":material/left_panel_open:" if mini else ":material/left_panel_close:",
+                              on_click=toggle_nav, help="Expand the menu" if mini else "Collapse the menu",
+                              use_container_width=True)
+                    t2.button("Theme", key="tool_theme",
+                              icon=":material/dark_mode:" if light else ":material/light_mode:",
+                              on_click=toggle_theme, help="Switch to dark mode" if light else "Switch to light mode",
+                              use_container_width=True)
+                    if t3.button("Logout", key="tool_logout", icon=":material/logout:",
+                                 help="Log out", use_container_width=True):
+                        logout()
 
 
 def section_of(role, page):
@@ -8153,7 +9755,9 @@ def section_of(role, page):
 
 def sidebar_visibility_css():
     """السايدبار بيتحكم فيه زرار Hide menu جوه السايدبار وزرار Menu في الشريط العلوي (مش أزرار ستريمليت)."""
-    hidden = st.session_state.get("sidebar_hidden", False)
+    if st.session_state.get("sidebar_hidden"):
+        st.session_state["sidebar_hidden"] = False   # زرار Hide اتلغى: السايدبار دايماً ظاهر
+    hidden = False
     md("""
 <style>
 [data-testid="stSidebarCollapseButton"], [data-testid="stSidebarCollapsedControl"],
@@ -11112,6 +12716,26 @@ def code_in_use(code):
         or any(verify_password(code, r["code_hash"]) for _, r in _q("SELECT code_hash FROM admin_staff").iterrows())
 
 
+ADMIN_IDLE_MINUTES = int(os.environ.get("GCODE_ADMIN_IDLE_MIN", "45") or 0)   # 0 = من غير تسجيل خروج تلقائي
+
+
+def enforce_admin_idle():
+    """جلسة الأدمن بتتقفل لو مفيش نشاط المدة دي (الافتراضي 45 دقيقة)، عشان لو سبت الجهاز مفتوح."""
+    u = current_user()
+    now = time.time()
+    if not u:
+        st.session_state.pop("_last_seen", None)
+        return
+    last = st.session_state.get("_last_seen", now)
+    if u.get("role") == "admin" and ADMIN_IDLE_MINUTES > 0 and now - last > ADMIN_IDLE_MINUTES * 60:
+        for key in list(st.session_state.keys()):
+            if key not in ("splash_done", "theme"):
+                del st.session_state[key]
+        st.session_state["auth_notice"] = ("error", "You were signed out of the admin panel after a period of inactivity.")
+        return
+    st.session_state["_last_seen"] = now
+
+
 def refresh_staff_session():
     """لو الأدمن الرئيسي عطّل الموظف أو غيّر صلاحياته، بيتطبق على طول من غير ما ينتظر يعمل خروج."""
     u = current_user()
@@ -12024,6 +13648,7 @@ def install_extras(ns):
             state["housekeeping"] = time.time()
             cleanup_stream_links()
             cleanup_tokens()
+        enforce_admin_idle()
         refresh_staff_session()
         try:
             run_reminders()
