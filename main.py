@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-
 # طبقة الترجمة (عربي مصري / إنجليزي). ملف gcode_i18n.py لازم يكون جنب الملف ده.
 try:
     import gcode_i18n as i18n
@@ -1433,7 +1432,7 @@ def _read_admin_code():
 
 ADMIN_CODE = "tohamy2005"   # كود الأدمن الموحد
 # أرقام استقبال الفلوس (بتظهر للطالب بعد ما يعمل طلب لتدريب مدفوع). غيّرهم لأرقامك.
-PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "011245641120")
+PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01124564120")
 PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01055204766")
 ADMIN_EMAIL = "admin@gcode.local"   # حساب الأدمن الداخلي (محجوز، مش بيتسجل بيه حد)
 ADMIN_MAX_ATTEMPTS = 5
@@ -4506,24 +4505,24 @@ def auth_screen():
                 """)
                 role = "Student"      # التسجيل للطلبة بس
                 md('<div class="reg-note">Find trainings picked for you, subscribe from your wallet and earn certificates.</div>')
-                name = st.text_input("Full name", placeholder="Your full name", key="reg_name", **_ac("name"))
-                email = st.text_input("Email address", placeholder="name@example.com", key="reg_email", **_ac("email"))
-                if email.strip():
-                    good_mail = bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email.strip()))
-                    md(f'<div class="auth-hint {"ok" if good_mail else "bad"}">{"This email looks good." if good_mail else "Enter a valid email address."}</div>')
-                password = st.text_input("Password", type="password", placeholder="At least 8 characters", key="reg_pw", **_ac("new-password"))
-                confirm = st.text_input("Confirm password", type="password", placeholder="Repeat your password", key="reg_pw2", **_ac("new-password"))
-                if password or confirm:
-                    md(_pw_meter_html(password, confirm))
-                invite = ""
-                if role == "Student":
-                    with st.expander("Have an invite code from a friend?"):
-                        invite = st.text_input("Invite code", placeholder="GC3EF", key="reg_invite",
-                                               help="You and your friend both get a wallet bonus after your first top-up.")
+                # الخانات جوه فورم: القيم كلها بتتبعت مع ضغطة واحدة على الزرار (من غير ما الطالب يدوس مرتين)
+                with st.form("reg_form"):
+                    name = st.text_input("Full name", placeholder="Your full name", key="reg_name", **_ac("name"))
+                    email = st.text_input("Email address", placeholder="name@example.com", key="reg_email", **_ac("email"))
+                    password = st.text_input("Password", type="password", placeholder="At least 8 characters", key="reg_pw", **_ac("new-password"))
+                    confirm = st.text_input("Confirm password", type="password", placeholder="Repeat your password", key="reg_pw2", **_ac("new-password"))
+                    invite = ""
+                    if role == "Student":
+                        with st.expander("Have an invite code from a friend?"):
+                            invite = st.text_input("Invite code", placeholder="GC3EF", key="reg_invite",
+                                                   help="You and your friend both get a wallet bonus after your first top-up.")
+                    reg_submitted = st.form_submit_button("Create account", type="primary", use_container_width=True)
 
-                if st.button("Create account", key="reg_submit", type="primary", use_container_width=True):
+                if reg_submitted:
                     if not all([name.strip(), email.strip(), password, confirm]):
                         st.warning("Please complete all fields.")
+                    elif not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email.strip()):
+                        st.error("Enter a valid email address.")
                     elif password != confirm:
                         st.error("Passwords do not match.")
                     elif invite.strip() and not student_from_ref_code(invite):
@@ -4546,6 +4545,8 @@ def auth_screen():
                             st.rerun()
                         else:
                             st.error(message)
+                    if password or confirm:      # عداد قوة الباسورد بيظهر بعد الضغط (لو فيه خطأ يتصلّح)
+                        md(_pw_meter_html(password, confirm))
                 st.caption("Already have an account? Open the Sign in tab. After this step we ask a few questions to build your profile.")
 
         # ---------------- الأدمن: رابط صغير تحت الكارت بدل تاب ----------------
