@@ -21,9 +21,6 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-
-os.environ["OPENROUTER_API_KEY"] = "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"
-
 # طبقة الترجمة (عربي مصري / إنجليزي). ملف gcode_i18n.py لازم يكون جنب الملف ده.
 try:
     import gcode_i18n as i18n
