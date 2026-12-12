@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+
 # طبقة الترجمة (عربي مصري / إنجليزي). ملف gcode_i18n.py لازم يكون جنب الملف ده.
 try:
     import gcode_i18n as i18n
@@ -29,17 +30,6 @@ try:
 except Exception:      # لو الملف مش موجود التطبيق بيشتغل إنجليزي عادي
     i18n = None
     _T = lambda s: s
-
-# =====================================================
-# إيميل المنصة (Gmail) لإرسال كود التأكيد
-# =====================================================
-# 1) فعّل التحقق بخطوتين على حساب الجيميل، 2) اعمل App Password من
-#    https://myaccount.google.com/apppasswords (16 حرف)، 3) حطه هنا.
-# الأفضل تحطهم في متغيرات البيئة أو .streamlit/secrets.toml بدل الملف:
-#    GCODE_SMTP_USER / GCODE_SMTP_PASS   أو   SMTP_EMAIL / SMTP_APP_PASSWORD
-# لو سيبتهم على القيم الافتراضية الإيميل بيفضل مقفول والتسجيل بيشتغل من غير كود.
-SMTP_EMAIL = "moustafatohamy67@gmail.com"      # اكتب الجيميل هنا
-SMTP_APP_PASSWORD = "lslsaszqiwbjniuq"   # حط الـ16 حرف الجداد هنا
 
 # =====================================================
 # الاختبار القبلي (Pre-test): الكود كله هنا في نفس الملف، ومعزول في namespace اسمه pretest
@@ -1443,7 +1433,7 @@ def _read_admin_code():
 
 ADMIN_CODE = "tohamy2005"   # كود الأدمن الموحد
 # أرقام استقبال الفلوس (بتظهر للطالب بعد ما يعمل طلب لتدريب مدفوع). غيّرهم لأرقامك.
-PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01124564120")
+PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "011245641120")
 PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01055204766")
 ADMIN_EMAIL = "admin@gcode.local"   # حساب الأدمن الداخلي (محجوز، مش بيتسجل بيه حد)
 ADMIN_MAX_ATTEMPTS = 5
@@ -1975,15 +1965,13 @@ def login_user(identifier, password):
     return "bad"
 
 
-def register_user(name, email, password, role, invite=""):
+def register_user(name, email, password, role):
     email = email.strip().lower()
 
     if role != "student":
         return False, "Only students can create an account."
     if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email):
         return False, "Please enter a valid email address."
-    if not email.endswith("@gmail.com"):
-        return False, "Please use a Gmail address (example@gmail.com)."
     if email == ADMIN_EMAIL:
         return False, "This email address is reserved."
     weak = password_policy_error(password, email, name)
@@ -1992,18 +1980,18 @@ def register_user(name, email, password, role, invite=""):
     if one("SELECT id FROM users WHERE email=?", (email,)):
         return False, "This email is already registered."
 
-    if mail_enabled():
-        # مفيش حساب بيتعمل هنا. البيانات بتتحفظ مؤقتاً، والحساب بيتعمل بعد ما صاحب الإيميل يكتب الكود الصح
-        ok_mail, why = begin_signup(name.strip(), email, hash_password(password), invite)
-        if not ok_mail:
-            return False, why
-        return True, "verify_email"
+    verify = mail_enabled()
     user_id = write(
         """INSERT INTO users
            (name, email, password_hash, role, onboarding_complete, created_at, email_verified)
-           VALUES (?, ?, ?, ?, 0, ?, 1)""",
-        (name.strip(), email, hash_password(password), role, datetime.now().isoformat()),
+           VALUES (?, ?, ?, ?, 0, ?, ?)""",
+        (name.strip(), email, hash_password(password), role,
+         datetime.now().isoformat(), 0 if verify else 1),
     )
+    if verify:
+        # الحساب مش بيدخل غير بعد ما صاحب الإيميل يفتح الرابط
+        send_verification(dict(one("SELECT * FROM users WHERE id=?", (user_id,))))
+        return True, "verify_email"
     st.session_state.user = _session_user(one("SELECT * FROM users WHERE id=?", (user_id,)))
     st.session_state["_last_seen"] = time.time()
     remember_login(st.session_state.user)
@@ -4443,10 +4431,6 @@ def auth_screen():
         if notice:
             (st.success if notice[0] == "success" else st.error)(notice[1])
 
-        if st.session_state.get("verify_email_pending"):
-            verify_code_screen(st.session_state["verify_email_pending"])
-            return
-
         if google_configured():
             google_button()
 
@@ -4484,12 +4468,7 @@ def auth_screen():
                         elif status == "locked":
                             st.error(lock_message(login_lock_remaining(login_key(email))))
                         elif status == "unverified":
-                            pend = st.session_state.get("unverified_email")
-                            if pend:
-                                resend_verification(pend)          # كود جديد (لو عدّى دقيقة على اللي قبله)
-                                st.session_state["verify_email_pending"] = pend
-                                st.rerun()
-                            st.warning("Please confirm your email first.")
+                            st.warning("Please confirm your email first. We sent you a link when you created the account.")
                         else:
                             st.error("Incorrect email, phone number or password.")
 
@@ -4528,10 +4507,10 @@ def auth_screen():
                 role = "Student"      # التسجيل للطلبة بس
                 md('<div class="reg-note">Find trainings picked for you, subscribe from your wallet and earn certificates.</div>')
                 name = st.text_input("Full name", placeholder="Your full name", key="reg_name", **_ac("name"))
-                email = st.text_input("Email address", placeholder="name@gmail.com", key="reg_email", **_ac("email"))
+                email = st.text_input("Email address", placeholder="name@example.com", key="reg_email", **_ac("email"))
                 if email.strip():
-                    good_mail = bool(re.match(r"^[^@\s]+@gmail\.com$", email.strip().lower()))
-                    md(f'<div class="auth-hint {"ok" if good_mail else "bad"}">{"This email looks good." if good_mail else "Enter a Gmail address."}</div>')
+                    good_mail = bool(re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email.strip()))
+                    md(f'<div class="auth-hint {"ok" if good_mail else "bad"}">{"This email looks good." if good_mail else "Enter a valid email address."}</div>')
                 password = st.text_input("Password", type="password", placeholder="At least 8 characters", key="reg_pw", **_ac("new-password"))
                 confirm = st.text_input("Confirm password", type="password", placeholder="Repeat your password", key="reg_pw2", **_ac("new-password"))
                 if password or confirm:
@@ -4552,16 +4531,16 @@ def auth_screen():
                     else:
                         ok, message = register_user(
                             name, email, password,
-                            "student", invite=invite.strip(),
+                            "student",
                         )
-                        if ok and message != "verify_email":
+                        if ok:
                             if invite.strip() and role == "Student":
                                 new_u = one("SELECT id FROM users WHERE email=?", (email.strip().lower(),))
                                 if new_u:
                                     apply_invite_code(int(new_u["id"]), invite)
                         if ok and message == "verify_email":
-                            st.session_state["verify_email_pending"] = email.strip().lower()
-                            st.rerun()
+                            st.success("Account created. We sent a confirmation link to your email. "
+                                       "Open it, then sign in.")
                         elif ok:
                             st.session_state["_auth_welcome"] = "register"
                             st.rerun()
@@ -13285,32 +13264,8 @@ def _offer_banner(course):
 # 10. إشعارات إيميل / واتساب
 # =====================================================
 
-def _smtp_cfg():
-    """(host, port, user, password). الأولوية: متغيرات البيئة، بعدها secrets.toml، بعدها الثوابت فوق. الافتراضي Gmail."""
-    def pick(env, secret_key, const):
-        v = os.environ.get(env)
-        if not v:
-            try:
-                v = st.secrets.get(secret_key)
-            except Exception:
-                v = None
-        return str(v or const or "").strip()
-
-    user = pick("GCODE_SMTP_USER", "SMTP_EMAIL", SMTP_EMAIL)
-    pw = pick("GCODE_SMTP_PASS", "SMTP_APP_PASSWORD", SMTP_APP_PASSWORD).replace(" ", "")   # جوجل بيعرضه بمسافات
-    host = os.environ.get("GCODE_SMTP_HOST") or "smtp.gmail.com"
-    try:
-        port = int(os.environ.get("GCODE_SMTP_PORT", "587") or 587)
-    except ValueError:
-        port = 587
-    if "@" not in user or user.lower().startswith("yourplatform@") or pw.upper().startswith("PUT_"):
-        user = pw = ""                       # لسه القيم الافتراضية
-    return host, port, user, pw
-
-
 def _smtp_ready():
-    host, _, user, pw = _smtp_cfg()
-    return bool(host and user and pw)
+    return all(os.environ.get(k) for k in ("GCODE_SMTP_HOST", "GCODE_SMTP_USER", "GCODE_SMTP_PASS"))
 
 
 def _wa_ready():
@@ -13319,20 +13274,18 @@ def _wa_ready():
 
 def send_email(to, subject, body):
     try:
-        host, port, user, pw = _smtp_cfg()
         msg = EmailMessage()
-        msg["From"] = os.environ.get("GCODE_SMTP_FROM") or f"G CODE <{user}>"
+        msg["From"] = os.environ.get("GCODE_SMTP_FROM") or os.environ["GCODE_SMTP_USER"]
         msg["To"] = to
         msg["Subject"] = subject
         msg.set_content(body)
-        with smtplib.SMTP(host, port, timeout=15) as s:
+        with smtplib.SMTP(os.environ["GCODE_SMTP_HOST"],
+                          int(os.environ.get("GCODE_SMTP_PORT", "587")), timeout=15) as s:
             s.starttls()
-            s.login(user, pw)
+            s.login(os.environ["GCODE_SMTP_USER"], os.environ["GCODE_SMTP_PASS"])
             s.send_message(msg)
         return True
-    except Exception as e:
-        # السبب بيظهر في التيرمينال (من غير أي باسورد): غالباً App Password غلط أو التحقق بخطوتين مش مفعّل
-        print(f"[SMTP] could not send mail: {type(e).__name__}: {e}", flush=True)
+    except Exception:
         return False
 
 
@@ -14671,243 +14624,24 @@ def needs_verification(user):
     return not user["email_verified"]
 
 
-# ---------- كود التأكيد (6 أرقام) على الإيميل ----------
-CODE_TTL = 15 * 60               # الكود صالح 15 دقيقة
-CODE_MAX_ATTEMPTS = 5            # محاولات غلط قبل ما الكود يتلغي
-CODE_RESEND_SECONDS = 60         # أقل فاصل بين كودين
-
-
-@st.cache_resource(show_spinner=False)
-def _codes_table():
-    with closing(connect()) as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS email_codes (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, code_hash TEXT NOT NULL,
-            expires_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, created_at REAL NOT NULL)""")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_email_codes_user ON email_codes(user_id)")
-        conn.execute("DELETE FROM email_codes WHERE expires_at < ?", (time.time() - 86400,))
-        conn.commit()
-    return True
-
-
-def _code_hash(user_id, code):
-    key = (OTP_SECRET or "dev-only-secret").encode("utf-8")
-    return hmac.new(key, f"{int(user_id)}:{code}".encode("utf-8"), hashlib.sha256).hexdigest()
-
-
-def _code_mail(to, name, code):
-    name = str(name or "").strip()
-    return deliver_mail(
-        to, "Your G CODE verification code",
-        f"Hi {name},\n\nYour G CODE verification code is:\n\n    {code}\n\n"
-        f"It works for {CODE_TTL // 60} minutes. Do not share it with anyone. "
-        "If you did not create this account, ignore this email.\n\n"
-        "----\n"
-        f"أهلاً {name}،\n\nكود التأكيد بتاعك على G CODE هو:\n\n    {code}\n\n"
-        f"الكود صالح {CODE_TTL // 60} دقيقة. متبعتوش لأي حد. لو مش إنت اللي عملت الحساب تجاهل الرسالة.")
-
-
-@st.cache_resource(show_spinner=False)
-def _signup_table():
-    with closing(connect()) as conn:
-        conn.execute("""CREATE TABLE IF NOT EXISTS pending_signups (
-            email TEXT PRIMARY KEY, name TEXT NOT NULL, password_hash TEXT NOT NULL, invite TEXT,
-            code_hash TEXT NOT NULL, expires_at REAL NOT NULL, attempts INTEGER NOT NULL DEFAULT 0,
-            created_at REAL NOT NULL)""")
-        conn.execute("DELETE FROM pending_signups WHERE created_at < ?", (time.time() - 86400,))
-        conn.commit()
-    return True
-
-
-def _signup_code_hash(email, code):
-    key = (OTP_SECRET or "dev-only-secret").encode("utf-8")
-    return hmac.new(key, f"signup:{email}:{code}".encode("utf-8"), hashlib.sha256).hexdigest()
-
-
-def _signup_pending(email):
-    _signup_table()
-    return one("SELECT * FROM pending_signups WHERE email=?", ((email or "").strip().lower(),))
-
-
-def begin_signup(name, email, pw_hash, invite=""):
-    """بيحفظ التسجيل مؤقتاً وبيبعت الكود. الحساب نفسه بيتعمل بعد التأكيد بس. بيرجع (ok, رسالة)."""
-    email = email.strip().lower()
-    old = _signup_pending(email)
-    if old and time.time() - float(old["created_at"]) < CODE_RESEND_SECONDS:
-        return False, "A code was just sent to this email. Wait a minute, or enter that code."
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    now = time.time()
-    with closing(connect()) as conn:
-        conn.execute("""INSERT INTO pending_signups (email, name, password_hash, invite, code_hash, expires_at, attempts, created_at)
-                        VALUES (?,?,?,?,?,?,0,?)
-                        ON CONFLICT(email) DO UPDATE SET name=excluded.name, password_hash=excluded.password_hash,
-                        invite=excluded.invite, code_hash=excluded.code_hash, expires_at=excluded.expires_at,
-                        attempts=0, created_at=excluded.created_at""",
-                     (email, name, pw_hash, (invite or "").strip(), _signup_code_hash(email, code), now + CODE_TTL, now))
-        conn.commit()
-    if not _code_mail(email, name, code):
-        cancel_signup(email)
-        return False, "We could not send the code. Check the email address and try again."
-    return True, ""
-
-
-def cancel_signup(email):
-    try:
-        with closing(connect()) as conn:
-            conn.execute("DELETE FROM pending_signups WHERE email=?", ((email or "").strip().lower(),))
-            conn.commit()
-    except sqlite3.Error:
-        pass
-
-
-def resend_signup_code(row):
-    if time.time() - float(row["created_at"]) < CODE_RESEND_SECONDS:
-        return False, "Please wait a minute before asking for another code."
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    now = time.time()
-    with closing(connect()) as conn:
-        conn.execute("UPDATE pending_signups SET code_hash=?, expires_at=?, attempts=0, created_at=? WHERE email=?",
-                     (_signup_code_hash(row["email"], code), now + CODE_TTL, now, row["email"]))
-        conn.commit()
-    if _code_mail(row["email"], row["name"], code):
-        return True, "A new code is on its way. Check your inbox and spam folder."
-    return False, "The email could not be sent. Try again later."
-
-
-def check_signup_code(row, code):
-    """لو الكود صح بيعمل الحساب (متأكد) ويرجّع صفه. غير كده مفيش حاجة بتتعمل."""
-    code = re.sub(r"\D", "", str(code or ""))
-    if len(code) != 6:
-        return False, "Enter the 6-digit code from your email.", None
-    if float(row["expires_at"]) < time.time():
-        return False, "This code expired. Press Send a new code.", None
-    if int(row["attempts"]) >= CODE_MAX_ATTEMPTS:
-        return False, "Too many wrong attempts. Press Send a new code.", None
-    if not hmac.compare_digest(_signup_code_hash(row["email"], code), str(row["code_hash"])):
-        with closing(connect()) as conn:
-            conn.execute("UPDATE pending_signups SET attempts=attempts+1 WHERE email=?", (row["email"],))
-            conn.commit()
-        left = CODE_MAX_ATTEMPTS - int(row["attempts"]) - 1
-        return False, ("Wrong code. " + (f"{left} attempt{'s' if left != 1 else ''} left." if left > 0
-                                         else "Press Send a new code.")), None
-    if one("SELECT id FROM users WHERE email=?", (row["email"],)):
-        cancel_signup(row["email"])
-        return False, "This email is already registered. Go back and sign in.", None
-    try:
-        user_id = write(
-            """INSERT INTO users (name, email, password_hash, role, onboarding_complete, created_at, email_verified)
-               VALUES (?, ?, ?, 'student', 0, ?, 1)""",
-            (row["name"], row["email"], row["password_hash"], datetime.now().isoformat()))
-    except sqlite3.IntegrityError:
-        cancel_signup(row["email"])
-        return False, "This email is already registered. Go back and sign in.", None
-    cancel_signup(row["email"])
-    if row["invite"]:
-        try:
-            apply_invite_code(int(user_id), row["invite"])
-        except Exception:
-            pass
-    return True, "", one("SELECT * FROM users WHERE id=?", (user_id,))
-
-
-def send_verification_code(user):
-    """بيعمل كود جديد (بيلغي القديم) وبيبعته على إيميل المستخدم. بيرجع True لو اتبعت."""
-    _codes_table()
-    code = f"{secrets.randbelow(1_000_000):06d}"
-    now = time.time()
-    with closing(connect()) as conn:
-        conn.execute("DELETE FROM email_codes WHERE user_id=?", (int(user["id"]),))
-        conn.execute("INSERT INTO email_codes (user_id, code_hash, expires_at, attempts, created_at) VALUES (?,?,?,0,?)",
-                     (int(user["id"]), _code_hash(user["id"], code), now + CODE_TTL, now))
-        conn.commit()
-    ok = _code_mail(user["email"], user["name"], code)
-    if not ok:
-        with closing(connect()) as conn:
-            conn.execute("DELETE FROM email_codes WHERE user_id=?", (int(user["id"]),))
-            conn.commit()
-    return ok
-
-
 def send_verification(user):
-    return send_verification_code(user)
+    raw = issue_token(user["id"], "verify", VERIFY_TTL)
+    link = f"{BASE_URL}/?verify={raw}"
+    return deliver_mail(
+        user["email"], "Confirm your G CODE email",
+        f"Hi {user['name']},\n\nConfirm your email address to activate your G CODE account:\n\n{link}\n\n"
+        "The link works for 48 hours. If you did not create this account, ignore this email.")
 
 
 def resend_verification(email):
-    pend = _signup_pending(email)
-    if pend:
-        return resend_signup_code(pend)
     user = one("SELECT * FROM users WHERE email=?", ((email or "").strip().lower(),))
     if not user or user["email_verified"] or user["role"] == "admin":
-        return True, "If the account needs it, a new code is on its way."
-    _codes_table()
-    last = one("SELECT created_at FROM email_codes WHERE user_id=? ORDER BY id DESC LIMIT 1", (user["id"],))
-    if last and time.time() - float(last["created_at"]) < CODE_RESEND_SECONDS:
-        return False, "Please wait a minute before asking for another code."
-    if send_verification_code(user):
-        return True, "A new code is on its way. Check your inbox and spam folder."
+        return True, "If the account needs it, a new link is on its way."
+    if recent_tokens(user["id"], "verify", 60) >= 1:
+        return False, "Please wait a minute before asking for another email."
+    if send_verification(user):
+        return True, "A new verification link is on its way."
     return False, "The email could not be sent. Try again later."
-
-
-def check_verification_code(email, code):
-    """بيرجع (ok, رسالة, صف المستخدم). لو الكود صح بيأكّد الإيميل."""
-    email = (email or "").strip().lower()
-    pend = _signup_pending(email)
-    if pend:
-        return check_signup_code(pend, code)
-    code = re.sub(r"\D", "", str(code or ""))
-    user = one("SELECT * FROM users WHERE email=?", (email,))
-    if not user or user["role"] == "admin":
-        return False, "This code is not valid. Start again from Create account.", None
-    if user["email_verified"]:
-        return False, "This email is already confirmed. Go back and sign in.", None
-    if len(code) != 6:
-        return False, "Enter the 6-digit code from your email.", None
-    _codes_table()
-    row = one("SELECT * FROM email_codes WHERE user_id=? ORDER BY id DESC LIMIT 1", (user["id"],))
-    if not row or float(row["expires_at"]) < time.time():
-        return False, "This code expired. Press Send a new code.", None
-    if int(row["attempts"]) >= CODE_MAX_ATTEMPTS:
-        return False, "Too many wrong attempts. Press Send a new code.", None
-    if not hmac.compare_digest(_code_hash(user["id"], code), str(row["code_hash"])):
-        with closing(connect()) as conn:
-            conn.execute("UPDATE email_codes SET attempts=attempts+1 WHERE id=?", (row["id"],))
-            conn.commit()
-        left = CODE_MAX_ATTEMPTS - int(row["attempts"]) - 1
-        return False, ("Wrong code. " + (f"{left} attempt{'s' if left != 1 else ''} left." if left > 0
-                                         else "Press Send a new code.")), None
-    with closing(connect()) as conn:
-        conn.execute("DELETE FROM email_codes WHERE user_id=?", (user["id"],))
-        conn.execute("UPDATE users SET email_verified=1 WHERE id=?", (user["id"],))
-        conn.commit()
-    st.cache_data.clear()
-    return True, "", user
-
-
-def verify_code_screen(email):
-    """شاشة إدخال كود الإيميل بعد إنشاء الحساب (أو بعد دخول بحساب لسه متأكدش)."""
-    spacer(6)
-    md('<div class="auth-admin-title"><span>Check your email</span></div>')
-    st.info(f"We sent a 6-digit code to {email}. It can take a minute. Check the spam folder too.")
-    with st.form("verify_code_form"):
-        typed = st.text_input("Verification code", max_chars=6, placeholder="123456", **_ac("one-time-code"))
-        go = st.form_submit_button("Verify and continue", type="primary", use_container_width=True)
-    if go:
-        ok, msg, user = check_verification_code(email, typed)
-        if ok:
-            st.session_state.pop("verify_email_pending", None)
-            st.session_state.pop("unverified_email", None)
-            start_session(user)
-            st.session_state["_auth_welcome"] = "register"
-            st.rerun()
-        else:
-            st.error(msg)
-    c1, c2 = st.columns(2)
-    if c1.button("Send a new code", key="verify_resend", use_container_width=True):
-        ok_mail, msg_mail = resend_verification(email)
-        (st.success if ok_mail else st.error)(msg_mail)
-    if c2.button("Use another email", key="verify_back", use_container_width=True):
-        cancel_signup(email)
-        st.session_state.pop("verify_email_pending", None)
-        st.rerun()
 
 
 def request_password_reset(email):
@@ -14999,12 +14733,6 @@ def cleanup_tokens():
     try:
         with closing(connect()) as conn:
             conn.execute("DELETE FROM email_tokens WHERE expires_at < ?", (time.time() - 3 * 86400,))
-            for _sql in ("DELETE FROM email_codes WHERE expires_at < ?",
-                         "DELETE FROM pending_signups WHERE created_at < ?"):
-                try:
-                    conn.execute(_sql, (time.time() - 86400,))
-                except sqlite3.Error:
-                    pass
             conn.execute("DELETE FROM login_attempts WHERE locked_until < ? AND updated < ?",
                          (time.time(), time.time() - 86400))
             conn.commit()
