@@ -21,6 +21,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+
 # طبقة الترجمة (عربي مصري / إنجليزي). ملف gcode_i18n.py لازم يكون جنب الملف ده.
 try:
     import gcode_i18n as i18n
@@ -1409,7 +1410,37 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-DB = Path(__file__).with_name("talentiq.db")
+# =====================================================
+# مكان التخزين الدائم (الداتابيز + الإيصالات + الفيديوهات + الصور المرفوعة)
+# =====================================================
+# على Railway ملفات الـ container بتتمسح مع كل Deploy، فلازم يكون فيه Volume متوصّل بالخدمة.
+# بنقرا مساره من GCODE_DATA_DIR، أو من RAILWAY_VOLUME_MOUNT_PATH (Railway بيحطه لوحده لما تضيف Volume).
+# لو مفيش واحد منهم بنشتغل زي الأول: الملفات جنب main.py (مناسب للتجربة على جهازك بس).
+APP_DIR = Path(__file__).resolve().parent
+
+
+def _data_dir():
+    raw = (os.environ.get("GCODE_DATA_DIR") or os.environ.get("RAILWAY_VOLUME_MOUNT_PATH") or "").strip()
+    if raw:
+        try:
+            d = Path(raw)
+            d.mkdir(parents=True, exist_ok=True)
+            return d.resolve()
+        except OSError as e:
+            print(f"[STORAGE] could not use {raw!r}: {e}", flush=True)
+    return APP_DIR
+
+
+DATA_DIR = _data_dir()
+PERSISTENT_STORAGE = DATA_DIR != APP_DIR
+ON_RAILWAY = bool(os.environ.get("RAILWAY_ENVIRONMENT") or os.environ.get("RAILWAY_PROJECT_ID"))
+if ON_RAILWAY and not PERSISTENT_STORAGE:
+    print("[STORAGE] WARNING: running on Railway without a Volume. Data will be lost on every redeploy. "
+          "Add a Volume to this service (it sets RAILWAY_VOLUME_MOUNT_PATH).", flush=True)
+else:
+    print(f"[STORAGE] data directory: {DATA_DIR}", flush=True)
+
+DB = DATA_DIR / "talentiq.db"
 
 DEFAULT_TRACKS = [
     "Graphic Design", "UI/UX Design", "Machine Learning",
@@ -1445,8 +1476,11 @@ SHOW_EMPTY_AD_SLOTS = True
 
 # الفيديوهات والصور المرفوعة بتتحفظ في فولدر static جنب الملف ده
 STATIC_DIR = Path(__file__).with_name("static")
-RECEIPTS_DIR = Path(__file__).with_name("receipts")   # إيصالات الدفع (برّه static عشان مش بتتعرض لأي حد)
-PROTECTED_DIR = Path(__file__).with_name("protected")   # الفيديوهات الأصلية: برّه static عشان مفيش رابط عام ثابت ليها
+# الصور المرفوعة (covers/ads/thumbs/avatars/gallery): على الـ Volume لو موجود. الصور بتتعرض base64 مش من static،
+# فمفيش مشكلة إنها تبقى برّه فولدر static. من غير Volume بتفضل في static زي الأول.
+UPLOADS_DIR = (DATA_DIR / "uploads") if PERSISTENT_STORAGE else STATIC_DIR
+RECEIPTS_DIR = DATA_DIR / "receipts"   # إيصالات الدفع (برّه static عشان مش بتتعرض لأي حد)
+PROTECTED_DIR = DATA_DIR / "protected"   # الفيديوهات الأصلية: برّه static عشان مفيش رابط عام ثابت ليها
 STREAM_TTL = 3 * 3600                                    # عمر الرابط المؤقت لتشغيل الفيديو (ثواني)
 
 
@@ -6707,8 +6741,9 @@ STREAM_DIR = STATIC_DIR / "_stream"
 
 
 def ensure_static_dirs():
-    for sub in ("covers", "ads", "thumbs", "avatars", "gallery", "_stream"):
-        (STATIC_DIR / sub).mkdir(parents=True, exist_ok=True)
+    for sub in ("covers", "ads", "thumbs", "avatars", "gallery"):
+        (UPLOADS_DIR / sub).mkdir(parents=True, exist_ok=True)
+    (STATIC_DIR / "_stream").mkdir(parents=True, exist_ok=True)      # روابط مؤقتة بس
     (PROTECTED_DIR / "videos").mkdir(parents=True, exist_ok=True)
     (PROTECTED_DIR / "pdfs").mkdir(parents=True, exist_ok=True)
 
@@ -6764,7 +6799,7 @@ def media_path(rel):
     if not rel:
         return None
     # الفيديوهات (videos/...) في فولدر محمي برّه static، والباقي (صور) في static
-    base = PROTECTED_DIR if str(rel).replace("\\", "/").startswith(("videos/", "pdfs/")) else STATIC_DIR
+    base = PROTECTED_DIR if str(rel).replace("\\", "/").startswith(("videos/", "pdfs/")) else UPLOADS_DIR
     path = (base / rel).resolve()
     try:
         path.relative_to(base.resolve())
@@ -6824,7 +6859,7 @@ def _store_pil(img, folder, max_width, crop169=False, square=False):
         img = img.crop((left, top, left + side, top + side))
     img.thumbnail((max_width, max_width))
     rel = f"{folder}/{uuid.uuid4().hex}.jpg"
-    img.save(STATIC_DIR / rel, "JPEG", quality=84, optimize=True)
+    img.save(UPLOADS_DIR / rel, "JPEG", quality=84, optimize=True)
     return rel
 
 
@@ -7234,7 +7269,7 @@ def video_upload_ui(training_id, prefix, expanded, doctor_id=None, admin=False):
             cover_rel = save_image_file(n_cover, "covers", 1280) if n_cover else None
             if not cover_rel:
                 cover_rel = f"covers/{uuid.uuid4().hex}.jpg"
-                shutil.copyfile(STATIC_DIR / thumb_path, STATIC_DIR / cover_rel)
+                shutil.copyfile(UPLOADS_DIR / thumb_path, UPLOADS_DIR / cover_rel)
             tid = save_training({
                 "title": n_title.strip(), "track": n_track, "level": n_level,
                 "doctor_id": int(n_doctor) if admin and n_doctor else (doctor_id if not admin else None),
@@ -11210,6 +11245,46 @@ def admin_activity_screen():
     st.download_button("Export CSV", view.to_csv(index=False).encode("utf-8-sig"), "activity.csv", "text/csv")
 
 
+BACKUP_KEEP = 7          # بنحتفظ بآخر 7 نسخ يومية
+
+
+@st.cache_resource(show_spinner=False)
+def _daily_backup(day):
+    """نسخة من الداتابيز مرة في اليوم (أول زيارة في اليوم) جوه DATA_DIR/backups. بتحمي من التلف أو المسح بالغلط.
+    مش بديل لتحميل النسخة الكاملة من صفحة Backup، لأنها على نفس الـ Volume."""
+    try:
+        if not DB.exists():
+            return False
+        folder = DATA_DIR / "backups"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / f"talentiq-{day}.db"
+        if not target.exists():
+            src_conn, out_conn = sqlite3.connect(DB), sqlite3.connect(target)
+            try:
+                src_conn.backup(out_conn)
+            finally:
+                out_conn.close()
+                src_conn.close()
+        for old in sorted(folder.glob("talentiq-*.db"))[:-BACKUP_KEEP]:
+            try:
+                old.unlink()
+            except OSError:
+                pass
+        return True
+    except Exception as e:
+        print(f"[BACKUP] daily backup failed: {type(e).__name__}: {e}", flush=True)
+        return False
+
+
+def storage_warning(user):
+    """تنبيه للأدمن (مرة في الجلسة) لو المنصة على Railway من غير Volume."""
+    if user and user.get("role") == "admin" and ON_RAILWAY and not PERSISTENT_STORAGE \
+            and not st.session_state.get("_vol_warned"):
+        st.session_state["_vol_warned"] = True
+        st.toast("No Volume is attached: uploads and the database will be erased on the next deploy. "
+                 "Add a Volume in Railway.", icon="⚠️")
+
+
 def build_backup_zip(include_videos):
     import io, tempfile, zipfile
     buf = io.BytesIO()
@@ -11221,7 +11296,10 @@ def build_backup_zip(include_videos):
             out_conn.close()
             src_conn.close()
             z.write(dst, DB.name)
-        for folder, arc in ((STATIC_DIR, "static"), (RECEIPTS_DIR, "receipts"), (PROTECTED_DIR, "protected")):
+        folders = [(STATIC_DIR, "static"), (RECEIPTS_DIR, "receipts"), (PROTECTED_DIR, "protected")]
+        if UPLOADS_DIR != STATIC_DIR:
+            folders.append((UPLOADS_DIR, "uploads"))
+        for folder, arc in folders:
             if not folder.is_dir():
                 continue
             for f in folder.rglob("*"):
@@ -12932,6 +13010,7 @@ def render_page():
 
 def main():
     initialize_session()
+    _daily_backup(date.today().isoformat())
     restore_login()
     st.session_state["_pay_n"] = 0
     show_splash()
@@ -12950,6 +13029,7 @@ def main():
 
     sync_auth_cookie()
     user = current_user()
+    storage_warning(user)
 
     if not user:
         if handle_email_links():
