@@ -69,7 +69,7 @@ from datetime import datetime
 # إعدادات
 # ---------------------------------------------------------------------------
 REQUIRED = True        # True: لازم الطالب يجاوب (وكل سؤال فيه "Not sure"). False: بيظهر زرار Skip the quiz
-MIN_ANSWERED = 6       # أقل عدد أسئلة متجاوب عليها عشان النتيجة تتحسب
+MIN_ANSWERED = 5       # أقل عدد أسئلة متجاوب عليها عشان النتيجة تتحسب
 SUITABLE_MIN = 50      # أقل نتيجة عشان التراك يتعلّم "مناسب"
 SUITABLE_GAP = 15      # لازم يكون قريب من أحسن تراك (فرق مش أكتر من كده)
 SUITABLE_MAX = 3       # أقصى عدد تراكات مناسبة
@@ -83,7 +83,7 @@ COS_LO, COS_HI = 0.30, 0.95   # تحويل التشابه (cosine) لنسبة 0-
 AI_ENABLED = True
 AI_MODEL = os.environ.get("GCODE_AI_MODEL", "")      # فاضي = موديل افتراضي حسب المزوّد (Anthropic أو OpenRouter)
 AI_URL = os.environ.get("GCODE_AI_URL", "")          # فاضي = العنوان الافتراضي حسب نوع المفتاح
-AI_TURNS = 6           # عدد أسئلة الشات (ردود الطالب) قبل التحليل
+AI_TURNS = 4           # عدد أسئلة الشات (ردود الطالب) قبل التحليل
 CHAT_UNITS = 5.0       # وزن تحليل الشات جوه نتيجة السمات
 
 GD, UX = "Graphic Design", "UI/UX Design"
@@ -190,90 +190,6 @@ QUESTIONS = [
                   "يوم بخطوات واضحة توصّل لأحسن نتيجة", {"L": 1.5, "D": 0.5})},
      ]},
 
-    {"id": "annoy", "group": "style", "type": "likert", "scale": "annoy",
-     "en": "How much would each of these bother you?",
-     "ar": "كل موقف من دول هيضايقك قد إيه؟",
-     "hint": {"en": "Rate each situation", "ar": "قيّم كل موقف"},
-     "items": [
-         {"id": "l1", "trait": "V", "en": "A button on a website that sits a few pixels off from everything else",
-          "ar": "زرار في موقع مش على نفس خط باقي العناصر بكام بيكسل"},
-         {"id": "l2", "trait": "D", "en": "A report whose numbers do not add up and nobody checks",
-          "ar": "تقرير أرقامه مش مظبوطة ومحدش بيراجعه"},
-         {"id": "l3", "trait": "L", "en": "Instructions that skip a step, so nothing works",
-          "ar": "تعليمات ناقصها خطوة فمفيش حاجة بتشتغل"},
-         {"id": "l4", "trait": "P", "en": "A meeting that ends with no clear decision or plan",
-          "ar": "اجتماع بينتهي من غير قرار أو خطة واضحة"},
-         {"id": "l5", "trait": "B", "en": "An app that crashes and you cannot tell why",
-          "ar": "تطبيق بيقفل فجأة ومش عارف السبب"},
-         {"id": "l6", "trait": "R", "en": "Someone stating a \u201cfact\u201d with total confidence and nothing to back it up",
-          "ar": "حد بيقول «معلومة» بثقة كاملة وملوش أي دليل عليها"},
-     ]},
-
-    {"id": "rabbit", "group": "style", "type": "multi", "max": 3,
-     "en": "It is 2 a.m. and you cannot sleep. Which rabbit holes could you realistically fall into?",
-     "ar": "الساعة 2 بعد نص الليل ومش جايلك نوم. أنهي من دول ممكن تلاقي نفسك غرقان فيه؟",
-     "options": [
-         _o("m1", "Satisfying design makeovers and logo redesign videos",
-            "فيديوهات إعادة تصميم لوجوهات وهويات بشكل مريح للعين", {"V": 2}, {GD: 1}),
-         _o("m2", "How a favourite app was built behind the scenes",
-            "إزاي تطبيق بتحبه اتبنى ورا الكواليس", {"B": 1.5, "R": 1, "L": 0.5}, {SW: 1}),
-         _o("m3", "Why some ads and brands suddenly go viral",
-            "ليه إعلانات وبراندات معينة بتنتشر فجأة", {"P": 1.5, "V": 0.5, "D": 0.5}, {MK: 1}),
-         _o("m4", "Odd charts and statistics about everyday life",
-            "رسومات وإحصائيات غريبة عن الحياة اليومية", {"D": 2, "R": 0.5}, {DA: 1}),
-         _o("m5", "How machines learn to recognise faces, voices or handwriting",
-            "إزاي الماكينات بتتعلم تتعرف على الوشوش والأصوات والخط", {"R": 1.5, "D": 1, "L": 0.5}, {ML: 1}),
-         _o("m6", "Robots, chatbots and what AI might do next",
-            "الروبوتات والشات بوتس وإيه اللي ممكن الذكاء الاصطناعي يعمله بعد كده", {"R": 1.5, "B": 1}, {AI: 1}),
-         _o("m7", "Why some websites feel effortless while others make you rage-quit",
-            "ليه مواقع بتحس معاها إن كل حاجة سهلة ومواقع تانية بتخليك تقفلها من العصبية", {"V": 1, "P": 1, "R": 0.5}, {UX: 1}),
-         _o("m8", "Puzzle and strategy games where you plan several moves ahead",
-            "ألعاب ألغاز واستراتيجية بتخطط فيها لكذا خطوة قدام", {"L": 2, "B": 0.5}),
-         _o("m9", "How online ad auctions decide who wins a spot, and what each click really costs",
-            "إزاي مزادات الإعلانات أونلاين بتحدد مين ياخد المكان، وكل كليك بيكلّف فعلاً كام", {"D": 1.5, "P": 0.5, "L": 0.5}, {MB: 1}),
-         _o("m10", "How small pages grow fast on Instagram, TikTok and Google search",
-            "إزاي صفحات صغيرة بتكبر بسرعة على إنستجرام وتيك توك ونتايج جوجل", {"P": 1.5, "V": 1, "D": 0.5}, {DM: 1}),
-         _o("x", "None of these", "ولا واحدة منهم", unsure=True),
-     ]},
-
-    {"id": "deadline", "group": "style", "type": "single",
-     "en": "It is 3 hours before a team deadline and something suddenly stops working. What do you do first?",
-     "ar": "فاضل 3 ساعات على تسليم الشغل مع فريقك، وفجأة حاجة وقفت. أول حاجة بتعملها؟",
-     "options": [
-         _o("a", "Go back step by step to find the exact moment it broke",
-            "أرجع خطوة خطوة لحد ما ألاقي اللحظة اللي باظت فيها بالظبط", {"L": 2, "B": 1}),
-         _o("b", "Compare today's numbers and logs with yesterday's to see what changed",
-            "أقارن أرقام وسجلات النهارده بامبارح وأشوف إيه اللي اتغير", {"D": 1.5, "L": 1}),
-         _o("c", "Gather the team and split who handles what",
-            "أجمّع الفريق وأوزّع على كل واحد حاجة", {"P": 2}),
-         _o("d", "Look up similar problems and how other people solved them",
-            "أدوّر على مشاكل شبهها وأشوف الناس حلّتها إزاي", {"R": 2}),
-         _o("e", "Quickly rebuild that part by hand",
-            "أعيد بناء الجزء ده بإيدي بسرعة", {"B": 2}),
-         _o("f", "Make sure what the audience will see still looks right, then deal with the rest",
-            "أتأكد إن اللي الجمهور هيشوفه شكله سليم الأول وبعدين أعالج الباقي", {"V": 1.5, "P": 0.5}),
-         _not_sure(),
-     ]},
-
-    {"id": "compliment", "group": "style", "type": "single",
-     "en": "Which compliment would stay with you the longest?",
-     "ar": "أنهي مجاملة هتفضل في دماغك أكتر؟",
-     "options": [
-         _o("a", "\u201cIt looks stunning, I could not stop looking at it.\u201d",
-            "«شكله تحفة، مقدرتش أشيل عيني منه»", {"V": 2}),
-         _o("b", "\u201cI have used it for months and it never broke.\u201d",
-            "«استخدمته شهور ومعطّلش ولا مرة»", {"B": 2, "L": 1}),
-         _o("c", "\u201cYou called it before anyone else. How did you know?\u201d",
-            "«انت توقعت اللي حصل قبل الكل، عرفت منين؟»", {"D": 2, "R": 1}),
-         _o("d", "\u201cYou convinced me in two minutes.\u201d",
-            "«أقنعتني في دقيقتين»", {"P": 2}),
-         _o("e", "\u201cYou explained something I had been stuck on for years.\u201d",
-            "«شرحت لي حاجة كنت تايه فيها من سنين»", {"R": 1.5, "P": 1}),
-         _o("f", "\u201cI did not even notice how easy it was.\u201d",
-            "«ما حسّيتش إنه صعب خالص، كل حاجة كانت ماشية لوحدها»", {"V": 1, "P": 1, "L": 0.5}, {UX: 1.5}),
-         _not_sure(),
-     ]},
-
     {"id": "role", "group": "style", "type": "roles",
      "en": "A friend asks you to help run their event. What do you catch yourself volunteering for?",
      "ar": "صاحبك طلب منك تساعده في تنظيم فعالية. بتلاقي نفسك اتطوّعت في إيه؟",
@@ -320,15 +236,6 @@ QUESTIONS = [
      "correct": "c", "t_correct": {"L": 2},
      "options": [
          _o("a", "36", "36"), _o("b", "40", "40"), _o("c", "42", "42"), _o("d", "48", "48"),
-         _not_sure(),
-     ]},
-
-    {"id": "recipe", "group": "skills", "type": "aptitude",
-     "en": "A recipe says: start with 1 cup of water, then repeat this 3 times: add 2 cups. How many cups do you have at the end?",
-     "ar": "وصفة بتقول: ابدأ بكوباية مية، وبعدين كرر 3 مرات: ضيف كوبايتين. هيبقى معاك كام كوباية في الآخر؟",
-     "correct": "b", "t_correct": {"L": 1, "B": 1},
-     "options": [
-         _o("a", "6", "6"), _o("b", "7", "7"), _o("c", "8", "8"), _o("d", "9", "9"),
          _not_sure(),
      ]},
 
@@ -1335,7 +1242,7 @@ def render_profile_panel(student, tracks, keywords, write, user_key="pq"):
             "ar": "اعمل الاختبار القصير وإحنا هنعلّم لك التراكات اللي بتناسب أسلوبك واهتماماتك."})) + "</div>")
 
     label = t({"en": "Retake the quiz", "ar": "إعادة الاختبار"}) if saved else \
-        t({"en": "Take the quiz (about 3 minutes)", "ar": "ابدأ الاختبار (حوالي 3 دقايق)"})
+        t({"en": "Take the quiz (about 2 minutes)", "ar": "ابدأ الاختبار (حوالي دقيقتين)"})
     with st.expander(label):
         store = st.session_state.get("_pq_store")
         if store is None:
@@ -10426,6 +10333,10 @@ h1, h2, h3, h4, .main-heading, .section-heading, .ob-heading, .ob-hero h1, .tb-t
 [class*="st-key-content_panel"] { min-height: calc(100vh - 130px) !important; }
 .stApp:not(:has([class*="st-key-topbar"])) .block-container, .stApp:not(:has([class*="st-key-topbar"])) .stMainBlockContainer {
     padding: 2.5rem 3rem 2rem !important; max-width: 1300px !important; }
+
+/* مفيش مسافة فاضية فوق الهيدر: هيدر ستريمليت يخرج من الـ flow والـ padding العلوي يساوي هامش السايدبار */
+.stApp header[data-testid="stHeader"] { position: fixed !important; }
+.stApp:has([class*="st-key-topbar"]) .block-container, .stApp:has([class*="st-key-topbar"]) .stMainBlockContainer { padding-top: 0.9rem !important; }
 
 /* التابات: نص واضح ومن غير الخط الأحمر */
 .stTabs [data-baseweb="tab"] { color: #B8AFCB !important; }
