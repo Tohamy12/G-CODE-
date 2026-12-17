@@ -21,7 +21,6 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-
 # طبقة الترجمة (عربي مصري / إنجليزي). ملف gcode_i18n.py لازم يكون جنب الملف ده.
 try:
     import gcode_i18n as i18n
@@ -10318,6 +10317,168 @@ html body .stApp section[data-testid="stSidebar"] [class*="st-key-nav_"][class*=
 """
 
 
+# =====================================================
+# ستايل الأيقونات: خطوط سميكة بحواف مدورة من غير تعبئة (زي أيقونات التطبيقات الحديثة)
+# =====================================================
+# بنستبدل شكل أيقونات Material بأيقونات SVG مرسومة بنفس الستايل، بالـ CSS بس (mask على ::before).
+# لو أيقونة مش متغطية هنا بتفضل زي ما هي. التحكم في السمك من _ICON_STROKE.
+_ICON_STROKE = 2.0          # سمك الخط للأيقونات العادية
+_ICON_STROKE_ACTIVE = 2.5   # سمك أيقونة الصفحة الحالية في السايدبار
+_ICON_BODIES = {
+    "heart": '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
+    "heart_fill": '<path fill="#000" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
+    "wallet": '<rect x="3" y="5.5" width="18" height="14.5" rx="3.5"/><path d="M21 11.5h-4.2a2.1 2.1 0 0 0 0 4.2H21"/><path d="M3.5 9.5h17"/>',
+    "bell": '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    "payments": '<rect x="2.5" y="6" width="19" height="12" rx="3"/><circle cx="12" cy="12" r="2.6"/><path d="M6.2 12h.01"/><path d="M17.8 12h.01"/>',
+    "tag": '<path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M7 7h.01"/>',
+    "history": '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    "backup": '<path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"/><path d="M12 17v-6"/><path d="M9 13.5l3-3 3 3"/>',
+    "dashboard": '<rect x="3" y="3" width="7.5" height="9.5" rx="2.2"/><rect x="13.5" y="3" width="7.5" height="5.5" rx="2.2"/><rect x="13.5" y="12" width="7.5" height="9" rx="2.2"/><rect x="3" y="15.5" width="7.5" height="5.5" rx="2.2"/>',
+    "bot": '<rect x="4" y="8" width="16" height="12" rx="4.5"/><path d="M12 8V4.5"/><path d="M9.2 13.2v1.6"/><path d="M14.8 13.2v1.6"/><path d="M2 13.5v3"/><path d="M22 13.5v3"/><circle cx="12" cy="3.4" r="0.9"/>',
+    "school": '<path d="M2 9.5L12 5l10 4.5-10 4.5z"/><path d="M6 12.2v4.3c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.3"/><path d="M22 9.5V15"/>',
+    "pin": '<path d="M20 10c0 6.5-8 12-8 12s-8-5.5-8-12a8 8 0 0 1 16 0z"/><circle cx="12" cy="10" r="2.8"/>',
+    "receipt": '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9.5 8h5"/><path d="M9.5 12h5"/>',
+    "inbox": '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    "account": '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10" r="3"/><path d="M6.2 18.6a7 7 0 0 1 11.6 0"/>',
+    "book": '<path d="M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z"/><path d="M12 6.5v13"/>',
+    "video": '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="M10 8.6v6.8l5.8-3.4z"/>',
+    "megaphone": '<path d="M4 10v4h3l7 4V6l-7 4z"/><path d="M17.5 9.5a4 4 0 0 1 0 5"/><path d="M7 14l1 5h2.5l-1-4.6"/>',
+    "medical": '<rect x="3" y="7" width="18" height="13" rx="3.5"/><path d="M9 7V5.6A1.6 1.6 0 0 1 10.6 4h2.8A1.6 1.6 0 0 1 15 5.6V7"/><path d="M12 11v5"/><path d="M9.5 13.5h5"/>',
+    "groups": '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20v-.4A5.6 5.6 0 0 1 8.1 14h1.8a5.6 5.6 0 0 1 5.6 5.6v.4"/><circle cx="17.2" cy="9" r="2.7"/><path d="M17.6 14.2a4.4 4.4 0 0 1 3.9 4.3V20"/>',
+    "user_check": '<circle cx="10" cy="8" r="4"/><path d="M3 20v-1a6 6 0 0 1 6-6h2"/><path d="M15 18l2 2 4-4.2"/>',
+    "shapes": '<path d="M12 3.5L16.6 10H7.4z"/><rect x="3" y="14" width="7" height="7" rx="2"/><circle cx="17.5" cy="17.5" r="3.5"/>',
+    "trophy": '<path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v6a5 5 0 0 1-10 0z"/><path d="M7 6H4v2a3 3 0 0 0 3 3"/><path d="M17 6h3v2a3 3 0 0 1-3 3"/>',
+    "wrench": '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+    "chart": '<rect x="3" y="3" width="18" height="18" rx="4.5"/><path d="M8 16v-4"/><path d="M12 16V8"/><path d="M16 16v-6"/>',
+    "mail": '<rect x="3" y="5" width="18" height="14" rx="3.5"/><path d="M3.8 7.8L12 13.4l8.2-5.6"/>',
+    "shield_user": '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z"/><circle cx="12" cy="10.2" r="2.2"/><path d="M8.4 16a4 4 0 0 1 7.2 0"/>',
+    "undo": '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+    "calendar": '<rect x="3" y="5" width="18" height="16" rx="3.5"/><path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>',
+    "circle": '<circle cx="12" cy="12" r="8"/>',
+    "arrow_right": '<path d="M5 12h14"/><path d="M13 6l6 6-6 6"/>',
+    "lock": '<rect x="5" y="11" width="14" height="10" rx="3"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',
+    "add_card": '<rect x="2" y="6" width="16" height="12" rx="3"/><path d="M2 10.5h16"/><path d="M19.5 15v6"/><path d="M16.5 18h6"/>',
+    "check_circle": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>',
+    "play": '<path d="M8 5.8v12.4a.6.6 0 0 0 .9.5l10-6.2a.6.6 0 0 0 0-1L8.9 5.3a.6.6 0 0 0-.9.5z"/>',
+    "panel": '<rect x="3" y="4" width="18" height="16" rx="4.5"/><path d="M9.5 4v16"/>',
+    "contrast": '<circle cx="12" cy="12" r="9"/><path fill="#000" d="M12 3a9 9 0 0 1 0 18z"/>',
+    "logout": '<path d="M9 21H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>',
+    "menu": '<path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/>',
+    "headset": '<path d="M4 13v-1a8 8 0 0 1 16 0v1"/><path d="M20 18.5a3 3 0 0 1-3 3h-3"/><rect x="3" y="13" width="4" height="6" rx="2"/><rect x="17" y="13" width="4" height="6" rx="2"/>',
+    "fact_check": '<path d="M4 6.5h9"/><path d="M4 12h5"/><path d="M4 17.5h6"/><path d="M13.5 16.5l2.5 2.5 4.5-5"/><path d="M16 5.5h5"/>',
+    "refresh": '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+    "trash": '<path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v5"/><path d="M14 11v5"/>',
+    "braces": '<path d="M9 4H8a2.5 2.5 0 0 0-2.5 2.5V10a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3.5A2.5 2.5 0 0 0 8 20h1"/><path d="M15 4h1a2.5 2.5 0 0 1 2.5 2.5V10a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3.5a2.5 2.5 0 0 1-2.5 2.5h-1"/>',
+    "bug": '<path d="M8 2l1.9 1.9"/><path d="M14.1 3.9L16 2"/><path d="M9 7.1V6a3 3 0 0 1 6 0v1.1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6z"/><path d="M12 20v-9"/><path d="M6.5 13H2"/><path d="M17.5 13H22"/>',
+    "api": '<circle cx="6" cy="6" r="2.6"/><circle cx="18" cy="6" r="2.6"/><circle cx="12" cy="18" r="2.6"/><path d="M8.6 6h6.8"/><path d="M7.2 8.3l3.6 7.3"/><path d="M16.8 8.3l-3.6 7.3"/>',
+    "bulb": '<path d="M9 18h6"/><path d="M10 21.5h4"/><path d="M12 2.5a6.5 6.5 0 0 0-4 11.6c.8.7 1 1.4 1 2.4h6c0-1 .2-1.7 1-2.4A6.5 6.5 0 0 0 12 2.5z"/>',
+    "person": '<circle cx="12" cy="8" r="4"/><path d="M4 20.5v-1.2A5.3 5.3 0 0 1 9.3 14h5.4a5.3 5.3 0 0 1 5.3 5.3v1.2"/>',
+}
+
+# أيقونة Material -> الأيقونة الجديدة (بتتطبق على أزرار السايدبار حسب NAV_ICONS)
+_ICON_FOR_MATERIAL = {
+    "favorite": "heart", "account_balance_wallet": "wallet", "notifications": "bell", "payments": "payments",
+    "sell": "tag", "history": "history", "backup": "backup", "space_dashboard": "dashboard", "smart_toy": "bot",
+    "school": "school", "pin_drop": "pin", "receipt_long": "receipt", "inbox": "inbox", "account_circle": "account",
+    "menu_book": "book", "video_library": "video", "campaign": "megaphone", "medical_services": "medical",
+    "groups": "groups", "manage_accounts": "user_check", "category": "shapes", "emoji_events": "trophy",
+    "build": "wrench", "assessment": "chart", "mail": "mail", "admin_panel_settings": "shield_user",
+    "undo": "undo", "calendar_month": "calendar", "circle": "circle",
+}
+
+# أزرار برّه السايدبار: (selector الحاوية، الأيقونة)
+_ICON_BUTTONS = [
+    ('[class*="st-key-seeall_"]', "arrow_right"),
+    ('[class~="st-key-auth_admin_link"]', "lock"),
+    ('[class*="_wpay"]', "wallet"),
+    ('[class*="_wadd"]', "add_card"),
+    ('[class*="st-key-fav_"]:not([class*="__on"])', "heart"),
+    ('[class*="st-key-fav_"][class*="__on"]', "heart_fill"),
+    ('[class~="st-key-tp_watch"]', "check_circle"),
+    ('[class~="st-key-cont_side_btn"]', "play"),
+    ('[class~="st-key-tool_collapse"]', "panel"),
+    ('[class~="st-key-tool_theme"]', "contrast"),
+    ('[class~="st-key-tool_logout"]', "logout"),
+    ('[class~="st-key-top_menu"]', "menu"),
+    ('[class~="st-key-ai_idea_0"]', "braces"),
+    ('[class~="st-key-ai_idea_1"]', "bug"),
+    ('[class~="st-key-ai_idea_2"]', "api"),
+    ('[class~="st-key-ai_idea_3"]', "bulb"),
+    ('[class~="st-key-ai_idea_4"]', "wallet"),
+    ('[class~="st-key-ai_idea_5"]', "headset"),
+    ('[class~="st-key-ai_tool_checkup"]', "fact_check"),
+    ('[class~="st-key-ai_tool_regen"]', "refresh"),
+    ('[class~="st-key-ai_tool_clear"]', "trash"),
+]
+
+_ICON_CSS_CACHE = []
+
+
+def _icon_data_url(name, stroke=None):
+    svg = ('<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'#000\' '
+           f'stroke-width=\'{stroke or _ICON_STROKE}\' stroke-linecap=\'round\' stroke-linejoin=\'round\'>'
+           + _ICON_BODIES[name].replace('"', "'") + '</svg>')
+    return svg.replace("%", "%25").replace("<", "%3C").replace(">", "%3E").replace("#", "%23")
+
+
+def _icon_glyph_rules(sel, name, size="1.25rem", box=True):
+    """sel بيشاور على الحاوية، والأيقونة جواها [data-testid=stIconMaterial]."""
+    span = f'{sel} [data-testid="stIconMaterial"]'
+    sizing = f" width: {size} !important; height: {size} !important;" if box else ""
+    return (f'{span} {{ font-size: 0 !important; display: inline-flex !important; align-items: center; '
+            f'justify-content: center;{sizing} }}\n'
+            f'{span}::before {{ content: ""; display: block; width: {size}; height: {size}; background-color: currentColor; '
+            f'-webkit-mask: var(--ic-{name}) center / contain no-repeat; mask: var(--ic-{name}) center / contain no-repeat; }}\n')
+
+
+def _build_icon_css():
+    names = set(_ICON_FOR_MATERIAL.values()) | {n for _, n in _ICON_BUTTONS} | {"bot", "person"}
+    css = ":root {" + "".join(f' --ic-{n}: url("data:image/svg+xml,{_icon_data_url(n)}");' for n in sorted(names)) + " }\n"
+    # --- السايدبار: كل عنصر في القايمة بأيقونته (مفتاح الزرار nav_<slug> وبيضاف عليه __on للصفحة الحالية)
+    items = list(dict.fromkeys(list(NAV_ICONS) + [i for items in MENUS.values() for i in items]))
+    nav_names = sorted({_ICON_FOR_MATERIAL.get(NAV_ICONS.get(i, "circle"), "circle") for i in items})
+    css += ":root {" + "".join(f' --ic-{n}-on: url("data:image/svg+xml,{_icon_data_url(n, _ICON_STROKE_ACTIVE)}");' for n in nav_names) + " }\n"
+    SB = 'html body section[data-testid="stSidebar"]'
+    NAV = f'{SB} [class*="st-key-nav_"]'
+    ICON = '[data-testid="stIconMaterial"]'
+    css += (
+        # من غير دايرة ولا خلفية ولا الخط الرأسي (المسار)
+        f'{NAV}[class][class][class][class]::before {{ display: none !important; }}\n'
+        f'{NAV}[class][class][class][class] button {ICON}, {NAV}[class][class][class][class] button:hover:not(:disabled) {ICON} '
+        f'{{ background: transparent !important; background-image: none !important; border: 0 !important; box-shadow: none !important; '
+        f'animation: none !important; border-radius: 0 !important; }}\n'
+        f'{NAV}[class][class][class][class] button {ICON} {{ color: var(--sb-ink) !important; transition: color .2s ease, transform .2s ease !important; }}\n'
+        f'{NAV}[class][class][class][class] button:hover:not(:disabled) {ICON} {{ color: var(--sb-strong) !important; transform: scale(1.08) !important; }}\n'
+        # الصفحة الحالية: شريط صغير على الجنب
+        f'{NAV}[class*="__on"][class][class][class][class][class]::before {{ display: block !important; left: 0 !important; top: 13px !important; '
+        f'bottom: 13px !important; width: 3px !important; border-radius: 3px !important; '
+        f'background: linear-gradient(180deg, #8B5CF6, #E879F9) !important; box-shadow: 0 0 10px rgba(217,70,239,0.45) !important; }}\n'
+    )
+    for item in items:
+        icon = _ICON_FOR_MATERIAL.get(NAV_ICONS.get(item, "circle"), "circle")
+        slug = side_slug(item)
+        post = "[class][class][class][class] button"
+        sel = f'{SB} :is([class~="st-key-nav_{slug}"], [class~="st-key-nav_{slug}__on"]){post}'
+        css += _icon_glyph_rules(sel, icon, size="24px", box=False)
+        # أيقونة الصفحة الحالية: تدرّج لوني وخط أسمك
+        css += (f'{SB} [class~="st-key-nav_{slug}__on"][class][class][class][class][class][class][class] button {ICON}::before '
+                f'{{ background-color: transparent; background-image: linear-gradient(135deg, #8B5CF6, #E879F9); '
+                f'-webkit-mask-image: var(--ic-{icon}-on); mask-image: var(--ic-{icon}-on); }}\n')
+    # --- باقي الأزرار
+    for sel, icon in _ICON_BUTTONS:
+        css += _icon_glyph_rules(f'.stApp {sel}[class][class] button', icon)
+    # --- أفاتار الشات
+    css += _icon_glyph_rules('.stApp [data-testid="stChatMessageAvatarAssistant"]', "bot", size="1.3rem")
+    css += _icon_glyph_rules('.stApp [data-testid="stChatMessageAvatarUser"]', "person", size="1.3rem")
+    return css
+
+
+def load_icon_css():
+    if not _ICON_CSS_CACHE:
+        _ICON_CSS_CACHE.append(_build_icon_css())
+    md("<style>\n" + _ICON_CSS_CACHE[0] + "</style>")
+
+
 def load_polish_css():
     md("""
 <style>
@@ -12931,6 +13092,7 @@ def main():
     sidebar_visibility_css()
     load_polish_css()
     load_fixes_css()
+    load_icon_css()
     _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
