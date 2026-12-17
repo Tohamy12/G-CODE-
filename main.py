@@ -7335,7 +7335,7 @@ def go_back():
 
 
 def open_ad(ad):
-    """الضغط على الإعلان: بيفتح التدريب لو متحدد، وإلا صفحة بلاي ليست الدكتور."""
+    """الضغط على الإعلان: بيفتح التدريب لو متحدد، وإلا صفحة بلاي ليست الدكتور، ولو مفيش ولا واحد بيفضل مكانه."""
     if ad["course_id"]:
         open_training(ad["course_id"])
     elif ad["doctor_id"]:
@@ -9646,9 +9646,12 @@ def doctor_videos_screen():
     video_manager(tid, "dv", doctor_id=doctor["id"])
 
 
+OPEN_NONE = "Nothing (plain banner)"
+
+
 @admin_only
 def admin_ads_screen():
-    page_header("Ads", "Banners for the student dashboard. Clicking one opens a doctor's playlists or a playlist.")
+    page_header("Ads", "Banners for the student dashboard. A banner can be plain, or open a doctor's playlists or a playlist when clicked.")
     show_flash()
 
     doctors = read("SELECT id, title, name FROM doctors ORDER BY name")
@@ -9668,16 +9671,18 @@ def admin_ads_screen():
             image = st.file_uploader("Banner image", type=IMAGE_TYPES, key="ad_image",
                                      help="Hero: 1280x800. Side: 900x600. Strip: 800x700. Inner: 1600x260. Doctors: 800x1000 (portrait).")
             placement_label = st.selectbox("Where should it appear", placement_labels)
-            opens = st.selectbox("When someone clicks the ad", ["Open the doctor's playlists",
-                                                                "Open a specific playlist"])
-            doctor_id = st.selectbox("Doctor", list(doctor_opts.keys()),
+            opens = st.selectbox("When someone clicks the ad",
+                                 [OPEN_NONE, "Open the doctor's playlists", "Open a specific playlist"],
+                                 help="Leave it on “Nothing” to publish a plain banner that is not linked to a doctor or a playlist.")
+            doctor_id = st.selectbox("Doctor (only for “Open the doctor's playlists”)", list(doctor_opts.keys()),
                                      format_func=lambda x: doctor_opts[x])
-            training_id = st.selectbox("Playlist (only for “specific playlist”)",
+            training_id = st.selectbox("Playlist (only for “Open a specific playlist”)",
                                        list(training_opts.keys()),
                                        format_func=lambda x: training_opts[x])
             submitted = st.form_submit_button("Publish Ad", use_container_width=True)
 
         if submitted:
+            plain = opens == OPEN_NONE
             by_doctor = opens.startswith("Open the doctor")
             if not title.strip():
                 st.error("Title is required.")
@@ -9685,7 +9690,7 @@ def admin_ads_screen():
                 st.error("Please upload a banner image.")
             elif by_doctor and not doctor_id:
                 st.error("Choose the doctor whose playlists should open.")
-            elif not by_doctor and not training_id:
+            elif not plain and not by_doctor and not training_id:
                 st.error("Choose the playlist that should open.")
             else:
                 image_path = save_image_file(image, "ads", 1600)
@@ -9693,12 +9698,16 @@ def admin_ads_screen():
                     st.error(st.session_state.pop("_receipt_err", None) or "That image could not be read. Try a PNG or JPG file.")
                 else:
                     placement = next(k for k, v in PLACEMENTS.items() if v == placement_label)
-                    target_doctor = doctor_id if by_doctor else 0
-                    if not by_doctor:
+                    target_doctor = 0
+                    target_training = 0
+                    if by_doctor:
+                        target_doctor = doctor_id
+                    elif not plain:
                         row = trainings[trainings["id"] == training_id].iloc[0]
                         target_doctor = int(row["doctor_id"]) if row["doctor_id"] else 0
+                        target_training = training_id
                     save_ad(title.strip(), subtitle.strip(), image_path, target_doctor,
-                            0 if by_doctor else training_id, placement)
+                            target_training, placement)
                     flash("Ad published on the student dashboard.")
                     st.rerun()
 
@@ -9716,9 +9725,11 @@ def admin_ads_screen():
                 st.markdown(f"### {ad['title']}")
                 if ad["course_id"]:
                     target = f"Opens playlist: {ad['training_title']}"
-                else:
+                elif ad["doctor_id"]:
                     who = f"{ad['doctor_title'] or ''} {ad['doctor_name'] or ''}".strip()
                     target = f"Opens playlists of: {who or 'unknown doctor'}"
+                else:
+                    target = "Plain banner (no link)"
                 st.caption(f"{target}  •  {PLACEMENTS.get(ad['placement'] or 'hero', 'Hero')}")
                 md(status_badge(ad["status"] or "Active"))
 
