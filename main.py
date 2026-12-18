@@ -6859,6 +6859,9 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
     hsize = size if contain else "112%"
     extra = "background-color: #0B0814 !important;" if contain else ""
     layers += f', url("{uri}")' if uri else ", linear-gradient(135deg, #4C1D95, #7C3AED)"
+    snowy = xmas_active()
+    if snowy:      # صقيع خفيف على أعلى الصورة
+        layers = "linear-gradient(to bottom, rgba(236,246,255,0.42) 0%, rgba(236,246,255,0.08) 26%, rgba(236,246,255,0) 40%), " + layers
     sel = f".stApp .st-key-{key} button"
     base = ", ".join(sel + s for s in ("", ":focus", ":active"))
     paint = (f"background-image: {layers} !important; background-position: center !important; "
@@ -6881,6 +6884,7 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
     {sel} {{ justify-content: flex-start !important; text-align: left !important; }}
     {sel} > div, {sel} [data-testid="stMarkdownContainer"] {{ width: 100%; justify-content: flex-start !important; text-align: left !important; }}
     {badge_css}
+    {xmas_image_css(key) if snowy else ""}
     </style>
     """)
     return st.button(label, key=key, use_container_width=True, help=help)
@@ -9505,12 +9509,22 @@ def dash_hero(user, student, stats, recs, cont):
         sub = f'You have {stats["accepted"]} approved {"playlist" if stats["accepted"] == 1 else "playlists"} waiting for you.'
     else:
         sub = "Pick the right training and grow your skills."
+    xm = xmas_active()
+    if xm:
+        md(xmas_banner_css())
+    ny_day = xm and (_eg_now().month == 1)
+    xtop = '<div class="xmas-bokeh"></div>' if xm else ''
+    xkick = '<div class="xmas-kicker">Season\'s Greetings</div>' if (xm and not ny_day) else ''
+    xcount = xmas_countdown_html() if xm else ''
     md(f"""
-    <div class="dh fade-in">
+    <div class="dh fade-in{' xmas' if xm else ''}">
+    {xtop}
     <div class="dh-main">
+    {xkick}
     <div class="dh-date">{esc(f"{now:%A}, {now.day} {now:%B}")}</div>
     <div class="dh-title">{greet}, {esc(first)}</div>
     <p class="dh-sub">{esc(sub)}</p>
+    {xcount}
     </div>
     <div class="dh-stats">
     <div class="dh-stat"><span class="dh-k">Your track</span><b class="dh-v">{esc(student["track"] or "Not chosen")}</b></div>
@@ -13360,7 +13374,10 @@ def inject_xmas():
     try:
         import streamlit.components.v1 as components
         js = XMAS_JS.replace("__ON__", "true" if on else "false")
-        components.html("<script>try{" + js + "}catch(e){}</script>", height=0)
+        # السكربت بيتزرع في الصفحة الأم نفسها: لو اشتغل جوه الـ iframe كان بيتوقف أول ما Streamlit يمسحه (تغيير الصفحة)
+        loader = ("(function(){try{var P=window.parent,D=P.document;var o=D.getElementById('gx-script');if(o)o.remove();"
+                  "var s=D.createElement('script');s.id='gx-script';s.textContent=" + json.dumps(js) + ";D.head.appendChild(s);}catch(e){}})();")
+        components.html("<script>" + loader + "</script>", height=0)
     except Exception:
         pass
 
@@ -13441,8 +13458,57 @@ def xmas_banner_css():
         .xmas-count { gap: 9px; padding: 8px 12px; flex-wrap: wrap; }
         .xc-u b { font-size: 17px; } .xc-u { min-width: 28px; }
     }
+    .dh.xmas { box-shadow: 0 0 0 1px rgba(255,214,150,0.22), 0 18px 44px -18px rgba(0,0,0,0.55); }
+    .dh .xmas-kicker { margin: 0 0 8px; }
+    .dh .xmas-count { margin-top: 10px; padding: 7px 12px; gap: 10px; flex-wrap: wrap; max-width: 100%; }
+    .dh .xc-u b { font-size: 18px; } .dh .xny-t { font-size: 22px; } .dh .xmas-ny { flex-wrap: wrap; }
     @media (prefers-reduced-motion: reduce) { .xmas-bokeh, .xny-t, .xmas-ny { animation: none; } }
     </style>
+    """
+
+
+def _svg_uri(svg):
+    from urllib.parse import quote
+    return "data:image/svg+xml," + quote(svg.strip(), safe="/:=,;'() ")
+
+
+# حافة تلج: كتل ثلج غير منتظمة (للأزرار والإعلانات)
+SNOW_CAP_SVG = """<svg xmlns='http://www.w3.org/2000/svg' width='160' height='16' viewBox='0 0 160 16'>
+<defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#ffffff'/><stop offset='1' stop-color='#d6e6f6'/></linearGradient></defs>
+<path fill='url(#g)' d='M0 16V9Q5 3 12 7Q19 0 29 6Q36 2 44 7Q54 -1 65 6Q74 3 82 8Q92 0 103 6Q111 3 119 7Q130 0 141 6Q150 3 160 9V16Z'/></svg>"""
+
+# قطع تلج (icicles) بأطوال مختلفة
+ICICLES_SVG = """<svg xmlns='http://www.w3.org/2000/svg' width='150' height='26' viewBox='0 0 150 26'>
+<defs><linearGradient id='i' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#f3f9ff' stop-opacity='0.98'/><stop offset='1' stop-color='#9fc6ea' stop-opacity='0.55'/></linearGradient></defs>
+<path fill='url(#i)' d='M0 0H150V2L146 2L143.5 11L141 2L133 2L130 17L127 2L117 2L114.5 9L112 2L103 2L99.5 25L96 2L86 2L83.5 12L81 2L72 2L69 19L66 2L56 2L53.5 8L51 2L42 2L38.5 22L35 2L26 2L23.5 10L21 2L12 2L9 16L6 2L0 2Z'/></svg>"""
+
+
+def xmas_surface_css():
+    """أزرار الصفحة الرئيسية عليها ثلج على الحافة العلوية (من غير السايد بار)."""
+    cap = _svg_uri(SNOW_CAP_SVG)
+    return f"""
+    <style>
+    [data-testid="stMain"] .stButton {{ position: relative; }}
+    [data-testid="stMain"] .stButton::before {{ content: ""; position: absolute; left: 10%; right: 10%; top: -6px; height: 10px; z-index: 4;
+        pointer-events: none; background: url("{cap}") repeat-x center top / auto 10px; filter: drop-shadow(0 1px 1px rgba(110,140,185,0.35)); }}
+    html body .stApp [class*="st-key-fav"] .stButton::before, html body .stApp [class*="st-key-nav_"] .stButton::before,
+    html body .stApp [class*="st-key-tool_"] .stButton::before {{ display: none; }}
+    </style>
+    """
+
+
+def xmas_image_css(key):
+    """كروت الإعلانات والبلاي ليست: تلج متراكم فوق + قطع تلج متدلية تحت + صقيع على الحافة."""
+    cap = _svg_uri(SNOW_CAP_SVG)
+    ice = _svg_uri(ICICLES_SVG)
+    return f"""
+    .stApp .st-key-{key} .stButton {{ position: relative; }}
+    .stApp .st-key-{key} .stButton::before {{ content: ""; position: absolute; left: 3%; right: 3%; top: -10px; height: 17px; z-index: 5;
+        pointer-events: none; background: url("{cap}") repeat-x center top / auto 17px; filter: drop-shadow(0 2px 2px rgba(90,120,170,0.4)); }}
+    .stApp .st-key-{key} .stButton::after {{ content: ""; position: absolute; left: 5%; right: 5%; top: calc(100% - 5px); height: 22px; z-index: 5;
+        pointer-events: none; background: url("{ice}") repeat-x center top / auto 22px; filter: drop-shadow(0 2px 3px rgba(70,110,170,0.3)); }}
+    .stApp .st-key-{key} button {{ border-color: rgba(220,238,255,0.55) !important;
+        box-shadow: 0 10px 28px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(225,240,255,0.4), inset 0 20px 34px -20px rgba(235,246,255,0.65) !important; }}
     """
 
 
@@ -13474,6 +13540,8 @@ def main():
     load_fixes_css()
     load_icon_css()
     inject_xmas()
+    if xmas_active():
+        md(xmas_surface_css())
     _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
