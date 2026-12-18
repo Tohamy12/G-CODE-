@@ -41,7 +41,7 @@ G CODE - الاختبار القبلي (Pre-test)
 بيتعرض للطالب بعد ما يعمل حساب ويكتب بياناته، وبيحلل أسلوبه وسلوكه واهتماماته،
 وبعدها بيرشّح له التراكات المناسبة (بعلامة "Suitable for you") مع عرض باقي التراكات.
 
-الملـف ده لازم يكون جنب main.py. لو مش موجود التطبيق بيشتغل عادي من غير الاختبار.
+الملف ده لازم يكون جنب main.py. لو مش موجود التطبيق بيشتغل عادي من غير الاختبار.
 
 إزاي بيشتغل:
   1) كل إجابة بتدّي "سمات" للطالب (Traits): حس بصري، تفكير منطقي، حس بالأرقام،
@@ -6859,9 +6859,6 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
     hsize = size if contain else "112%"
     extra = "background-color: #0B0814 !important;" if contain else ""
     layers += f', url("{uri}")' if uri else ", linear-gradient(135deg, #4C1D95, #7C3AED)"
-    snowy = xmas_active()
-    if snowy:      # صقيع خفيف على أعلى الصورة
-        layers = "linear-gradient(to bottom, rgba(236,246,255,0.42) 0%, rgba(236,246,255,0.08) 26%, rgba(236,246,255,0) 40%), " + layers
     sel = f".stApp .st-key-{key} button"
     base = ", ".join(sel + s for s in ("", ":focus", ":active"))
     paint = (f"background-image: {layers} !important; background-position: center !important; "
@@ -6884,7 +6881,6 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
     {sel} {{ justify-content: flex-start !important; text-align: left !important; }}
     {sel} > div, {sel} [data-testid="stMarkdownContainer"] {{ width: 100%; justify-content: flex-start !important; text-align: left !important; }}
     {badge_css}
-    {xmas_image_css(key) if snowy else ""}
     </style>
     """)
     return st.button(label, key=key, use_container_width=True, help=help)
@@ -13140,7 +13136,7 @@ def xmas_active():
 
 XMAS_JS = r"""
 (function () {
-  var P = window.parent, D = P.document, ON = __ON__, ART = __ART__;
+  var P = window.parent, D = P.document, ON = __ON__;
   ['gx-snow', 'gx-lights', 'gx-toggle', 'gx-style', 'gx-fw'].forEach(function (id) {
     var e = D.getElementById(id); if (e) e.remove();
   });
@@ -13173,13 +13169,6 @@ XMAS_JS = r"""
     'background:rgba(24,18,40,0.72);color:#EADFFF;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;' +
     'backdrop-filter:blur(8px);box-shadow:0 6px 18px rgba(0,0,0,0.35);transition:opacity .25s ease;}' +
     '#gx-toggle.off{opacity:0.5;}#gx-toggle:hover{opacity:1;}' +
-    '.gx-cap{position:absolute;pointer-events:none;z-index:6;height:24px;background-repeat:repeat-x;' +
-    'background-image:url("' + ART.front + '"),url("' + ART.back + '");background-size:247px 24px,361px 24px;' +
-    '-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 calc(100% - 22px),transparent 100%);' +
-    'mask-image:linear-gradient(90deg,transparent 0,#000 22px,#000 calc(100% - 22px),transparent 100%);' +
-    'filter:drop-shadow(0 1px 1.5px rgba(70,105,160,.35));}' +
-    '.gx-ice{position:absolute;pointer-events:none;z-index:6;height:36px;background:url("' + ART.ice + '") repeat-x left top;' +
-    'filter:drop-shadow(0 2px 2px rgba(60,100,160,.3));}' +
     '@media (prefers-reduced-motion: reduce){.gx-bulb{animation:none;}}';
   D.head.appendChild(st);
 
@@ -13285,35 +13274,6 @@ XMAS_JS = r"""
   };
   D.body.appendChild(btn);
 
-  // ---------- تلج متراكم على الكروت والبوكسات (واقعي: طبقتين + قطع تلج متفرقة) ----------
-  var CAP_SEL = '.dh,.glass-card,.metric-card,.profile-card,.lock-card,.doc-card,.side-card,.welcome-banner,.hero-panel,.pay-box,.qz-banner,.ad-slot,[data-testid="stExpander"],[class*="st-key-plcard_"]';
-  var capN = 0, capT = 0;
-  function decorate(el) {
-    var r = el.getBoundingClientRect();
-    if (r.width < 150 || r.height < 60) return;
-    var cs = P.getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden') return;
-    var clip = /hidden|clip|auto|scroll/.test(cs.overflow + ' ' + cs.overflowX + ' ' + cs.overflowY);
-    if (cs.position === 'static') { el.style.position = 'relative'; el.setAttribute('data-gx-pos', '1'); }
-    var rad = Math.min(parseFloat(cs.borderTopLeftRadius) || 0, 26), side = clip ? 0 : Math.max(rad - 2, 6), k = ++capN;
-    var cap = D.createElement('i'); cap.className = 'gx-cap'; cap.setAttribute('aria-hidden', 'true');
-    cap.style.cssText = 'left:' + side + 'px;right:' + side + 'px;top:' + (clip ? -7 : -18) + 'px;background-position:' + ((k * 83) % 247) + 'px 0,' + ((k * 131) % 361) + 'px 3px;';
-    el.appendChild(cap);
-    if (!clip && r.height > 100 && k % 3 === 0) {          // قطع تلج على كارت من كل تلاتة، وبس اللي مش بتقص
-      var ice = D.createElement('i'); ice.className = 'gx-ice'; ice.setAttribute('aria-hidden', 'true');
-      ice.style.cssText = 'left:' + (side + 10) + 'px;right:' + (side + 10) + 'px;top:calc(100% - 3px);background-position:' + ((k * 57) % 560) + 'px 0;';
-      el.appendChild(ice);
-    }
-  }
-  function scanCaps() {
-    capT = 0;
-    var els = D.querySelectorAll(CAP_SEL);
-    for (var i = 0; i < els.length; i++) { if (!els[i].querySelector(':scope > .gx-cap')) decorate(els[i]); }
-  }
-  P.__gxMo = new P.MutationObserver(function () { if (!capT) capT = P.setTimeout(scanCaps, 300); });
-  P.__gxMo.observe(D.body, { childList: true, subtree: true });
-  P.setTimeout(scanCaps, 400);
-
   // ---------- العداد التنازلي (بتوقيت جهاز الطالب) ----------
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function put(el, k, v) { var n = el.querySelector('[data-u="' + k + '"]'); if (!n) return; var t = n.firstChild; if (t && t.nodeType === 3) { if (t.nodeValue !== v) t.nodeValue = v; } else n.textContent = v; }
@@ -13412,7 +13372,7 @@ def inject_xmas():
     st.session_state["_xmas_state"] = on
     try:
         import streamlit.components.v1 as components
-        js = XMAS_JS.replace("__ON__", "true" if on else "false").replace("__ART__", json.dumps(XMAS_ART))
+        js = XMAS_JS.replace("__ON__", "true" if on else "false")
         # السكربت بيتزرع في الصفحة الأم نفسها: لو اشتغل جوه الـ iframe كان بيتوقف أول ما Streamlit يمسحه (تغيير الصفحة)
         loader = ("(function(){try{var P=window.parent,D=P.document;var o=D.getElementById('gx-script');if(o)o.remove();"
                   "var s=D.createElement('script');s.id='gx-script';s.textContent=" + json.dumps(js) + ";D.head.appendChild(s);}catch(e){}})();")
@@ -13513,114 +13473,6 @@ def xmas_banner_css():
     """
 
 
-def _svg_uri(svg):
-    from urllib.parse import quote
-    return "data:image/svg+xml," + quote(svg.strip(), safe="/:=,;'() ")
-
-
-def _closed_curve(pts, width):
-    """منحنى ناعم دوري (Catmull-Rom → Bezier): أول نقطة وآخر نقطة متطابقتين فالشريط بيتكرر من غير فاصل."""
-    n = len(pts)
-
-    def P(i):
-        return (pts[i % n][0] + (i // n) * width, pts[i % n][1])
-
-    d = f"M{pts[0][0]:.1f} {pts[0][1]:.1f}"
-    for i in range(n):
-        p0, p1, p2, p3 = P(i - 1), P(i), P(i + 1), P(i + 2)
-        c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
-        c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
-        d += f" C{c1[0]:.1f} {c1[1]:.1f} {c2[0]:.1f} {c2[1]:.1f} {p2[0]:.1f} {p2[1]:.1f}"
-    return d
-
-
-def _snow_layer(width, height, seed, base, amp, spacing, bot_base, bot_amp, bot_spacing, top_color, mid, low):
-    """تلج متراكم: كتل بارتفاعات مختلفة من فوق، وحافة سفلية غير منتظمة (زي تلج مدلّي على حافة الكارت)."""
-    import random as _r
-    rnd = _r.Random(seed)
-
-    def contour(sp, b0, a0, bias):
-        n = max(5, int(width / sp))
-        pts = []
-        for k in range(n):
-            x = 0.0 if k == 0 else (k + rnd.uniform(-0.3, 0.3)) * width / n
-            h = rnd.random() ** bias
-            if rnd.random() < 0.2:
-                h = min(1.0, h + 0.4)          # كتلة أعلى من اللي حواليها
-            pts.append((x, b0 - h * a0))
-        return _closed_curve(pts, width)
-
-    top = contour(spacing, base, amp, 0.75)
-    bot = contour(bot_spacing, bot_base, bot_amp, 1.0)
-    gid, cid = f"g{seed}", f"c{seed}"
-    return (f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>"
-            f"<defs><linearGradient id='{gid}' x1='0' y1='0' x2='0' y2='1'>"
-            f"<stop offset='0' stop-color='{top_color}'/><stop offset='0.55' stop-color='{mid}'/><stop offset='1' stop-color='{low}'/></linearGradient>"
-            f"<clipPath id='{cid}'><path d='{bot} L{width} 0 L0 0 Z'/></clipPath></defs>"
-            f"<path clip-path='url(#{cid})' fill='url(#{gid})' d='{top} L{width} {height} L0 {height} Z'/></svg>")
-
-
-def _icicle_strip(width=560, height=36, seed=11):
-    """قطع تلج متدلية: مسافات وأطوال عشوائية، شفافة وزجاجية، مع خط لمعان رفيع."""
-    import random as _r
-    rnd = _r.Random(seed)
-    parts, x = [], rnd.uniform(14, 40)
-    while x < width - 22:
-        w = rnd.uniform(3.4, 8.6)
-        ln = 6 + (rnd.random() ** 1.7) * 24
-        parts.append(f"<path fill='url(#ic)' d='M{x - w / 2:.1f} 0 Q{x - w * 0.26:.1f} {ln * 0.55:.1f} {x:.1f} {ln:.1f} "
-                     f"Q{x + w * 0.26:.1f} {ln * 0.55:.1f} {x + w / 2:.1f} 0Z'/>")
-        parts.append(f"<path d='M{x - w * 0.14:.1f} 1.5 L{x - w * 0.03:.1f} {ln * 0.72:.1f}' stroke='#ffffff' stroke-opacity='0.8' stroke-width='0.9' fill='none'/>")
-        x += rnd.uniform(30, 92)
-    return (f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{height}' viewBox='0 0 {width} {height}'>"
-            "<defs><linearGradient id='ic' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='#f6fbff' stop-opacity='0.97'/>"
-            "<stop offset='1' stop-color='#9cc4ea' stop-opacity='0.5'/></linearGradient></defs>"
-            + "".join(parts) + "</svg>")
-
-
-# طبقتين بفترات مختلفة (247 و 361) عشان التكرار ما يبانش، والخلفية أغمق شوية كأنها ضل
-XMAS_ART = {
-    "front": _svg_uri(_snow_layer(247, 24, 3, 14.0, 12.0, 30, 19.5, 3.0, 34, "#ffffff", "#f8fbff", "#c9dcf0")),
-    "back": _svg_uri(_snow_layer(361, 24, 5, 14.5, 9.0, 38, 21.0, 2.5, 44, "#cfe0f2", "#b9d0e8", "#9db9d8")),
-    "ice": _svg_uri(_icicle_strip()),
-}
-_Q = lambda k: 'url("' + XMAS_ART[k] + '")'
-
-
-def xmas_surface_css():
-    """أزرار الصفحات عليها ثلج على الحافة العلوية (من غير السايد بار وأزرار القلب)."""
-    return f"""
-    <style>
-    [data-testid="stMain"] .stButton {{ position: relative; }}
-    [data-testid="stMain"] .stButton::before {{ content: ""; position: absolute; left: 12px; right: 12px; top: -11px; height: 14px; z-index: 4;
-        pointer-events: none; background-image: {_Q("front")}, {_Q("back")}; background-repeat: repeat-x;
-        background-size: 144px 14px, 211px 14px; background-position: 0 0, 60px 2px;
-        -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
-        mask-image: linear-gradient(90deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%);
-        filter: drop-shadow(0 1px 1px rgba(70,105,160,0.35)); }}
-    html body .stApp [class*="st-key-fav"] .stButton::before, html body .stApp [class*="st-key-nav_"] .stButton::before,
-    html body .stApp [class*="st-key-tool_"] .stButton::before {{ display: none; }}
-    </style>
-    """
-
-
-def xmas_image_css(key):
-    """كروت الإعلانات والبلاي ليست: تلج متراكم على الحافة العلوية + قطع تلج متدلية متفرقة + صقيع على الإطار."""
-    return f"""
-    .stApp .st-key-{key} .stButton {{ position: relative; }}
-    .stApp .st-key-{key} .stButton::before {{ content: ""; position: absolute; left: 14px; right: 14px; top: -18px; height: 24px; z-index: 5;
-        pointer-events: none; background-image: {_Q("front")}, {_Q("back")}; background-repeat: repeat-x;
-        background-size: 247px 24px, 361px 24px; background-position: 0 0, 90px 3px;
-        -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
-        mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
-        filter: drop-shadow(0 1px 1.5px rgba(70,105,160,0.35)); }}
-    .stApp .st-key-{key} .stButton::after {{ content: ""; position: absolute; left: 20px; right: 20px; top: calc(100% - 3px); height: 36px; z-index: 5;
-        pointer-events: none; background: {_Q("ice")} repeat-x left top; filter: drop-shadow(0 2px 2px rgba(60,100,160,0.3)); }}
-    .stApp .st-key-{key} button {{ border-color: rgba(220,238,255,0.5) !important;
-        box-shadow: 0 10px 28px rgba(0,0,0,0.35), inset 0 0 0 1px rgba(225,240,255,0.35), inset 0 20px 34px -22px rgba(235,246,255,0.6) !important; }}
-    """
-
-
 def xmas_top_bar():
     """العداد: شريط صغير في نص أعلى كل صفحة (مش جوه الهيرو)."""
     if not xmas_active():
@@ -13659,8 +13511,6 @@ def main():
     load_fixes_css()
     load_icon_css()
     inject_xmas()
-    if xmas_active():
-        md(xmas_surface_css())
     _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
