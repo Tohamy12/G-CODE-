@@ -1370,7 +1370,7 @@ def _read_admin_code():
 ADMIN_CODE = "tohamy2005"   # كود الأدمن الموحد
 # أرقام استقبال الفلوس (بتظهر للطالب بعد ما يعمل طلب لتدريب مدفوع). غيّرهم لأرقامك.
 PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01124564120")
-PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01 055204766")
+PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01055204766")
 ADMIN_EMAIL = "admin@gcode.local"   # حساب الأدمن الداخلي (محجوز، مش بيتسجل بيه حد)
 ADMIN_MAX_ATTEMPTS = 5
 ADMIN_LOCK_SECONDS = 60
@@ -3108,10 +3108,18 @@ def empty_state(title, description):
 def welcome_banner(name, subtitle):
     now = datetime.now()
     greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
+    xm = xmas_active()
+    if xm:
+        md(xmas_banner_css())
+    ny_day = xm and (_eg_now().month == 1)
+    top = ('<div class="xmas-bokeh"></div>' + ('' if ny_day else '<div class="xmas-kicker">Season\'s Greetings</div>')) if xm else ''
+    count = xmas_countdown_html() if xm else ''
     md(f"""
-    <div class="welcome-banner fade-in">
+    <div class="welcome-banner fade-in{' xmas' if xm else ''}">
+    {top}
     <h2>{greet}, {esc(name)}!</h2>
     <p>{esc(subtitle)}</p>
+    {count}
     <div class="wb-date">{esc(now.strftime("%A, %d %B %Y"))}</div>
     </div>
     """)
@@ -9653,6 +9661,7 @@ OPEN_NONE = "Nothing (plain banner)"
 def admin_ads_screen():
     page_header("Ads", "Banners for the student dashboard. A banner can be plain, or open a doctor's playlists or a playlist when clicked.")
     show_flash()
+    xmas_admin_panel()
 
     doctors = read("SELECT id, title, name FROM doctors ORDER BY name")
     trainings = list_trainings(include_hidden=True)
@@ -13091,6 +13100,366 @@ def render_page():
         screens.get(page, screens[MENUS[role][0]])()
 
 
+# =====================================================
+# CHRISTMAS: ثلج واقعي (3 طبقات عمق + رياح) + أضواء دافية + بانر أنيق + عداد تنازلي
+# =====================================================
+
+def xmas_enabled():
+    """الأدمن شغّلها؟ (الافتراضي: شغالة)"""
+    try:
+        return wl_get("xmas_on", 1) > 0
+    except Exception:
+        return False
+
+
+def _eg_now():
+    """الوقت الحالي بتوقيت مصر (UTC+2 في الشتا)، عشان رأس السنة تيجي في وقتها عند الطلبة."""
+    return datetime.utcnow() + timedelta(hours=2)
+
+
+def xmas_active():
+    """شغالة فعلاً: الأدمن مفعّلها + إحنا في الموسم (من 1 ديسمبر لحد يوم 1 يناير بس)."""
+    today = _eg_now()
+    in_season = today.month == 12 or (today.month == 1 and today.day == 1)
+    return in_season and xmas_enabled()
+
+
+XMAS_JS = r"""
+(function () {
+  var P = window.parent, D = P.document, ON = __ON__;
+  ['gx-snow', 'gx-lights', 'gx-toggle', 'gx-style', 'gx-fw'].forEach(function (id) {
+    var e = D.getElementById(id); if (e) e.remove();
+  });
+  if (P.__gxRaf) { P.cancelAnimationFrame(P.__gxRaf); P.__gxRaf = 0; }
+  if (P.__gxResize) { P.removeEventListener('resize', P.__gxResize); P.__gxResize = null; }
+  if (P.__gxCd) { P.clearInterval(P.__gxCd); P.__gxCd = 0; }
+  if (!ON) return;
+
+  var reduce = P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var small = P.innerWidth < 700;
+  var snowOff = false;
+  try { snowOff = P.localStorage.getItem('gx_snow_off') === '1'; } catch (e) {}
+
+  // ---------- ستايل ----------
+  var st = D.createElement('style'); st.id = 'gx-style';
+  st.textContent =
+    '#gx-lights{position:fixed;top:0;left:0;right:0;pointer-events:none;z-index:999995;overflow:hidden;}' +
+    '#gx-lights svg{position:absolute;left:0;top:0;}' +
+    '.gx-bulb{position:absolute;width:7px;height:11px;margin-left:-3.5px;transform-origin:50% 0;transform:rotate(var(--r));' +
+    'border-radius:50% 50% 55% 55% / 38% 38% 62% 62%;' +
+    'background:radial-gradient(ellipse at 38% 26%,rgba(255,255,255,.95) 0,rgba(255,255,255,.0) 28%),radial-gradient(ellipse at 50% 55%,var(--c) 0,var(--c) 55%,rgba(60,35,10,.55) 125%);' +
+    'box-shadow:0 0 5px 1px var(--g1),0 0 15px 5px var(--g2);animation:gxFl var(--d) ease-in-out var(--dl) infinite;}' +
+    '.gx-bulb::before{content:"";position:absolute;left:1.5px;top:-3px;width:4px;height:4px;background:#241f2b;border-radius:1px;}' +
+    '@keyframes gxFl{0%,100%{opacity:1}22%{opacity:.88}41%{opacity:1}63%{opacity:.8}82%{opacity:.96}}' +
+    '#gx-snow{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:999996;}' +
+    '#gx-toggle{position:fixed;left:14px;bottom:14px;z-index:999998;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);' +
+    'background:rgba(24,18,40,0.72);color:#EADFFF;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;' +
+    'backdrop-filter:blur(8px);box-shadow:0 6px 18px rgba(0,0,0,0.35);transition:opacity .25s ease;}' +
+    '#gx-toggle.off{opacity:0.5;}#gx-toggle:hover{opacity:1;}' +
+    '@media (prefers-reduced-motion: reduce){.gx-bulb{animation:none;}}';
+  D.head.appendChild(st);
+
+  // ---------- أضواء دافية على سلك ----------
+  var lights = D.createElement('div'); lights.id = 'gx-lights';
+  var warm = [
+    ['#FFE6B0', 'rgba(255,214,140,.75)', 'rgba(255,190,95,.32)'],
+    ['#FFD58F', 'rgba(255,196,110,.75)', 'rgba(255,170,70,.30)'],
+    ['#FFF2D2', 'rgba(255,230,170,.70)', 'rgba(255,205,120,.28)'],
+    ['#FFC978', 'rgba(255,180,85,.75)',  'rgba(255,150,50,.30)']
+  ];
+  function buildLights() {
+    var W = P.innerWidth, swagW = small ? 150 : 215, n = Math.max(2, Math.round(W / swagW)), sw = W / n;
+    var sag = small ? 13 : 20, per = Math.max(3, Math.round(sw / (small ? 36 : 40)));
+    var h = sag + 24, d = '', bulbs = '';
+    for (var i = 0; i < n; i++) {
+      d += 'M' + (i * sw).toFixed(1) + ' 1 Q' + ((i + 0.5) * sw).toFixed(1) + ' ' + (2 * sag + 1) + ' ' + ((i + 1) * sw).toFixed(1) + ' 1 ';
+      for (var j = 1; j <= per; j++) {
+        var t = j / (per + 1), x = (i + t) * sw, y = 4 * sag * t * (1 - t) + 1;
+        var c = warm[(i * 7 + j * 3 + (j % 2)) % 4];
+        bulbs += '<b class="gx-bulb" style="left:' + x.toFixed(1) + 'px;top:' + y.toFixed(1) + 'px;--c:' + c[0] + ';--g1:' + c[1] + ';--g2:' + c[2] +
+                 ';--r:' + ((Math.random() * 12 - 6).toFixed(1)) + 'deg;--d:' + (3 + Math.random() * 4).toFixed(2) + 's;--dl:-' + (Math.random() * 6).toFixed(2) + 's"></b>';
+      }
+    }
+    lights.style.height = h + 'px';
+    lights.innerHTML = '<svg width="' + W + '" height="' + h + '"><path d="' + d + '" fill="none" stroke="#15111c" stroke-opacity=".78" stroke-width="1.3"/></svg>' + bulbs;
+  }
+  buildLights();
+  D.body.appendChild(lights);
+
+  // ---------- ثلج واقعي ----------
+  var canvas = D.createElement('canvas'); canvas.id = 'gx-snow';
+  var ctx = canvas.getContext('2d'), dpr = Math.min(P.devicePixelRatio || 1, 2);
+  var sprites = {};
+  function sprite(r, soft) {                       // ندفة ناعمة الحواف (مش دايرة صلبة)
+    var key = Math.round(r * 4) + (soft ? 's' : 'h');
+    if (sprites[key]) return sprites[key];
+    var size = Math.ceil(r * 4), c = D.createElement('canvas');
+    c.width = c.height = Math.max(4, Math.ceil(size * dpr));
+    var g = c.getContext('2d'), m = c.width / 2;
+    var gr = g.createRadialGradient(m, m, 0, m, m, m);
+    if (soft) { gr.addColorStop(0, 'rgba(255,255,255,.75)'); gr.addColorStop(0.35, 'rgba(255,255,255,.38)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); }
+    else      { gr.addColorStop(0, 'rgba(255,255,255,1)');   gr.addColorStop(0.45, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); }
+    g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+    return (sprites[key] = { c: c, size: size });
+  }
+  var LAYERS = [   // بعيد: صغير وبطيء | وسط | قريب: كبير ومموّه وأسرع
+    { r: [0.8, 1.5], v: [20, 36],  a: [0.35, 0.6],  wind: 0.5, sway: [4, 10],  soft: false, n: small ? 26 : 55 },
+    { r: [1.4, 2.4], v: [42, 72],  a: [0.5, 0.8],   wind: 1.0, sway: [8, 18],  soft: false, n: small ? 18 : 40 },
+    { r: [3.2, 5.2], v: [85, 135], a: [0.35, 0.6],  wind: 1.7, sway: [14, 28], soft: true,  n: small ? 4  : 9  }
+  ];
+  var flakes = [], W = 0, H = 0;
+  function rnd(a) { return a[0] + Math.random() * (a[1] - a[0]); }
+  function spawn(L, initial) {
+    return { L: L, x: Math.random() * W, y: initial ? Math.random() * H : -12, r: rnd(L.r), v: rnd(L.v), a: rnd(L.a),
+             sw: rnd(L.sway), ph: Math.random() * 6.28, f: 0.6 + Math.random() * 1.1 };
+  }
+  function sizeCanvas() {
+    W = P.innerWidth; H = P.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  sizeCanvas();
+  LAYERS.forEach(function (L) { for (var i = 0; i < L.n; i++) flakes.push(spawn(L, true)); });
+  D.body.appendChild(canvas);
+
+  var last = 0;
+  function tick(now) {
+    P.__gxRaf = P.requestAnimationFrame(tick);
+    var dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+    ctx.clearRect(0, 0, W, H);
+    if (snowOff) return;
+    var wind = Math.sin(now / 7000) * 16 + Math.sin(now / 2700 + 1.3) * 8 + 4;   // رياح بتتغير بالراحة
+    for (var i = 0; i < flakes.length; i++) {
+      var f = flakes[i];
+      f.ph += dt * f.f;
+      f.y += f.v * dt;
+      f.x += (wind * f.L.wind + Math.sin(f.ph) * f.sw) * dt;
+      if (f.y > H + 12) { flakes[i] = spawn(f.L, false); continue; }
+      if (f.x < -24) f.x = W + 20; else if (f.x > W + 24) f.x = -20;
+      var s = sprite(f.r, f.L.soft);
+      ctx.globalAlpha = f.a;
+      ctx.drawImage(s.c, f.x - s.size / 2, f.y - s.size / 2, s.size, s.size);
+    }
+    ctx.globalAlpha = 1;
+  }
+  if (!reduce) P.__gxRaf = P.requestAnimationFrame(tick); else canvas.style.display = 'none';
+
+  P.__gxResize = function () {
+    clearTimeout(P.__gxRt);
+    P.__gxRt = setTimeout(function () { small = P.innerWidth < 700; buildLights(); sizeCanvas(); }, 200);
+  };
+  P.addEventListener('resize', P.__gxResize);
+
+  // ---------- زرار الطالب ----------
+  var btn = D.createElement('button'); btn.id = 'gx-toggle'; btn.type = 'button'; btn.title = 'Snow on/off';
+  btn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
+                  '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M12 5l-2.2-2M12 5l2.2-2M12 19l-2.2 2M12 19l2.2 2"/></svg>';
+  if (snowOff) btn.className = 'off';
+  btn.onclick = function () {
+    snowOff = !snowOff; btn.className = snowOff ? 'off' : '';
+    try { P.localStorage.setItem('gx_snow_off', snowOff ? '1' : '0'); } catch (e) {}
+    if (snowOff) ctx.clearRect(0, 0, W, H);
+  };
+  D.body.appendChild(btn);
+
+  // ---------- العداد التنازلي (بتوقيت جهاز الطالب) ----------
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function put(el, k, v) { var n = el.querySelector('[data-u="' + k + '"]'); if (n && n.textContent !== v) n.textContent = v; }
+  // ---------- ألعاب نارية هادية (شرارات بتنزل بالجاذبية وبتخفت) ----------
+  function fireworks(ms) {
+    if (reduce || P.__gxFwBusy) return;
+    P.__gxFwBusy = true;
+    var c = D.createElement('canvas'); c.id = 'gx-fw';
+    c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:999997;';
+    c.width = P.innerWidth * dpr; c.height = P.innerHeight * dpr;
+    var g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    D.body.appendChild(c);
+    var pal = ['255,210,122', '255,240,205', '255,190,95', '255,160,125', '190,215,255'];
+    var rockets = [], parts = [], t0 = Date.now(), prev = t0, nextL = 0;
+    function launch() {
+      var h = P.innerHeight * (0.42 + Math.random() * 0.26), gr = 260;
+      rockets.push({ x: P.innerWidth * (0.12 + Math.random() * 0.76), y: P.innerHeight + 8,
+                     vx: (Math.random() - 0.5) * 28, vy: -Math.sqrt(2 * gr * h), col: pal[Math.floor(Math.random() * pal.length)] });
+    }
+    function boom(r) {
+      var n = small ? 42 : 78;
+      for (var i = 0; i < n; i++) {
+        var a = Math.random() * 6.2832, sp = 235 * Math.sqrt(Math.random());
+        parts.push({ x: r.x, y: r.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1.1 + Math.random() * 0.9, age: 0,
+                     col: Math.random() < 0.8 ? r.col : '255,245,220' });
+      }
+    }
+    function frame() {
+      var now = Date.now(), dt = Math.min(0.05, (now - prev) / 1000); prev = now;
+      var el = now - t0;
+      g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,0.2)'; g.fillRect(0, 0, P.innerWidth, P.innerHeight);
+      g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+      if (el < ms - 2500 && el >= nextL) { launch(); nextL = el + 350 + Math.random() * 450; }
+      for (var i = rockets.length - 1; i >= 0; i--) {
+        var r = rockets[i], ox = r.x, oy = r.y;
+        r.vy += 260 * dt; r.x += r.vx * dt; r.y += r.vy * dt;
+        g.strokeStyle = 'rgba(' + r.col + ',.7)'; g.lineWidth = 1.6;
+        g.beginPath(); g.moveTo(ox, oy); g.lineTo(r.x, r.y); g.stroke();
+        if (r.vy > -30) { boom(r); rockets.splice(i, 1); }
+      }
+      for (var j = parts.length - 1; j >= 0; j--) {
+        var p = parts[j], px = p.x, py = p.y;
+        p.age += dt;
+        if (p.age >= p.life) { parts.splice(j, 1); continue; }
+        var drag = 1 - 1.5 * dt; p.vx *= drag; p.vy = p.vy * drag + 95 * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt;
+        var al = Math.pow(1 - p.age / p.life, 1.4);
+        g.strokeStyle = 'rgba(' + p.col + ',' + al.toFixed(3) + ')'; g.lineWidth = 1.7;
+        g.beginPath(); g.moveTo(px, py); g.lineTo(p.x, p.y); g.stroke();
+      }
+      if (el < ms || parts.length || rockets.length) P.requestAnimationFrame(frame);
+      else { c.remove(); P.__gxFwBusy = false; }
+    }
+    P.requestAnimationFrame(frame);
+  }
+  function maybeFw(year, live) {                 // مرة واحدة لكل متصفح، إلا لو العداد خلص قدام عينه
+    var key = 'gx_fw_' + year;
+    try { if (!live && P.localStorage.getItem(key)) return; P.localStorage.setItem(key, '1'); } catch (e) {}
+    fireworks(live ? 11000 : 7000);
+  }
+  function celebrate(el, live) {
+    var y = el.getAttribute('data-year') || '';
+    var n = D.createElement('div'); n.className = 'xmas-ny'; n.setAttribute('data-year', y);
+    n.innerHTML = '<span class="xny-t">Happy New Year</span><span class="xny-y">' + y + '</span>';
+    if (el.parentNode) el.parentNode.replaceChild(n, el);
+    maybeFw(y, live);
+  }
+  var firstTick = true;
+  function tickCount() {
+    var els = D.querySelectorAll('.xmas-count');
+    for (var i = 0; i < els.length; i++) {
+      var t = new Date(els[i].getAttribute('data-target')).getTime();
+      if (isNaN(t)) continue;
+      var s = Math.max(0, Math.floor((t - Date.now()) / 1000));
+      if (s === 0 && els[i].getAttribute('data-final') === '1') { celebrate(els[i], !firstTick); continue; }
+      put(els[i], 'd', pad(Math.floor(s / 86400)));
+      put(els[i], 'h', pad(Math.floor(s % 86400 / 3600)));
+      put(els[i], 'm', pad(Math.floor(s % 3600 / 60)));
+      put(els[i], 's', pad(s % 60));
+    }
+    var ny = D.querySelector('.xmas-ny');
+    if (ny && !P.__gxFwTried) { P.__gxFwTried = true; maybeFw(ny.getAttribute('data-year') || '', false); }
+    firstTick = false;
+  }
+  tickCount();
+  P.__gxCd = P.setInterval(tickCount, 1000);
+})();
+"""
+
+
+def inject_xmas():
+    """بيحط الثلج والأضواء في الصفحة الأم. بيتشغّل بس لما الحالة تتغير في الجلسة."""
+    on = xmas_active()
+    if st.session_state.get("_xmas_state") == on:
+        return
+    st.session_state["_xmas_state"] = on
+    try:
+        import streamlit.components.v1 as components
+        js = XMAS_JS.replace("__ON__", "true" if on else "false")
+        components.html("<script>try{" + js + "}catch(e){}</script>", height=0)
+    except Exception:
+        pass
+
+
+def xmas_next_milestone():
+    """أقرب مناسبة جاية: كريسماس 25/12 ثم رأس السنة 1/1 الساعة 12 بالليل."""
+    now = _eg_now()
+    sy = now.year if now.month == 12 else now.year - 1
+    marks = [(datetime(sy, 12, 25), "Christmas"), (datetime(sy + 1, 1, 1), "New Year")]
+    for when, label in marks:
+        if when > now:
+            return when, label
+    return None
+
+
+def xmas_ny_html(year):
+    return (f'<div class="xmas-ny" data-year="{year}"><span class="xny-t">Happy New Year</span>'
+            f'<span class="xny-y">{year}</span></div>')
+
+
+def xmas_countdown_html():
+    nxt = xmas_next_milestone()
+    if not nxt:
+        now = _eg_now()
+        return xmas_ny_html(now.year) if (now.month == 1 and now.day == 1) else ""
+    when, label = nxt
+    left = max(0, int((when - _eg_now()).total_seconds()))
+    d, r = divmod(left, 86400)
+    h, r = divmod(r, 3600)
+    m, sec = divmod(r, 60)
+
+    def unit(k, v, name):
+        return f'<span class="xc-u"><b data-u="{k}">{v:02d}</b><small>{name}</small></span>'
+
+    final = ' data-final="1"' if label == "New Year" else ''
+    return (f'<div class="xmas-count" data-target="{when.strftime("%Y-%m-%dT%H:%M:%S")}" data-year="{when.year}"{final}>'
+            f'<span class="xc-label">{label} in</span>'
+            + unit("d", d, "days") + unit("h", h, "hours") + unit("m", m, "min") + unit("s", sec, "sec")
+            + '</div>')
+
+
+def xmas_banner_css():
+    return """
+    <style>
+    .welcome-banner.xmas { box-shadow: 0 0 0 1px rgba(255,214,150,0.22), 0 18px 44px -18px rgba(0,0,0,0.55) !important; }
+    .xmas-bokeh { position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: 0.9; filter: blur(2.5px);
+        background:
+        radial-gradient(circle at 8% 22%, rgba(255,222,160,0.30) 0 9px, transparent 10px),
+        radial-gradient(circle at 21% 74%, rgba(255,200,130,0.22) 0 14px, transparent 15px),
+        radial-gradient(circle at 46% 16%, rgba(255,236,190,0.20) 0 7px, transparent 8px),
+        radial-gradient(circle at 63% 82%, rgba(255,214,150,0.24) 0 11px, transparent 12px),
+        radial-gradient(circle at 78% 30%, rgba(255,230,180,0.28) 0 16px, transparent 17px),
+        radial-gradient(circle at 92% 68%, rgba(255,205,140,0.22) 0 9px, transparent 10px);
+        animation: gxDrift 16s ease-in-out infinite alternate; }
+    @keyframes gxDrift { from { transform: translate3d(-6px, 0, 0); } to { transform: translate3d(8px, -5px, 0); } }
+    .welcome-banner.xmas h2, .welcome-banner.xmas p, .xmas-kicker, .xmas-count { position: relative; z-index: 1; }
+    .xmas-kicker { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; font-size: 10.5px; font-weight: 700;
+        letter-spacing: 0.28em; text-transform: uppercase; color: rgba(255,232,190,0.95); }
+    .xmas-kicker::after { content: ""; flex: 0 0 42px; height: 1px; background: linear-gradient(90deg, rgba(255,232,190,0.7), transparent); }
+    .xmas-count { display: inline-flex; align-items: center; gap: 14px; margin-top: 14px; padding: 9px 16px; border-radius: 14px;
+        background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.16); backdrop-filter: blur(8px); }
+    .xc-label { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: rgba(255,232,190,0.95); padding-right: 4px; }
+    .xc-u { display: flex; flex-direction: column; align-items: center; min-width: 34px; line-height: 1.1; }
+    .xc-u b { font-size: 21px; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; }
+    .xc-u small { font-size: 8.5px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(255,255,255,0.62); margin-top: 2px; }
+    .xmas-ny { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 12px; margin-top: 12px;
+        animation: nyIn 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+    .xny-t { font-size: 28px; font-weight: 800; letter-spacing: 0.01em; line-height: 1.1;
+        background: linear-gradient(100deg, #FFE9B0, #FFC96B 30%, #FFF6DC 55%, #FFD27A 80%, #FFE9B0); background-size: 220% 100%;
+        -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+        animation: nyShine 6s linear infinite; filter: drop-shadow(0 2px 14px rgba(255,200,110,0.35)); }
+    .xny-y { padding: 4px 12px; border-radius: 999px; font-size: 14px; font-weight: 700; letter-spacing: 0.14em; color: #FFE9B0;
+        border: 1px solid rgba(255,225,160,0.5); background: rgba(255,255,255,0.07); }
+    @keyframes nyIn { from { opacity: 0; transform: translateY(10px) scale(0.96); } to { opacity: 1; transform: none; } }
+    @keyframes nyShine { from { background-position: 0% 0; } to { background-position: -220% 0; } }
+    @media (max-width: 640px) {
+        .xny-t { font-size: 21px; } .xny-y { font-size: 12px; padding: 3px 10px; }
+        .xmas-count { gap: 9px; padding: 8px 12px; flex-wrap: wrap; }
+        .xc-u b { font-size: 17px; } .xc-u { min-width: 28px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .xmas-bokeh, .xny-t, .xmas-ny { animation: none; } }
+    </style>
+    """
+
+
+def xmas_admin_panel():
+    """زرار الأدمن لتشغيل وإيقاف تأثيرات الكريسماس."""
+    with st.expander("Christmas effects", expanded=False):
+        cur = xmas_enabled()
+        on = st.toggle("Snow, lights, greeting and countdown", value=cur, key="xmas_toggle",
+                       help="They stop by themselves after 1 January. Students can also turn the snow off with the snowflake button.")
+        if on != cur:
+            wl_set("xmas_on", 1 if on else 0)
+            st.session_state.pop("_xmas_state", None)
+            st.rerun()
+        if not xmas_active():
+            st.caption("Currently hidden for students." if not cur else "Currently hidden: it is outside the Christmas season.")
+
+
 def main():
     initialize_session()
     _daily_backup(date.today().isoformat())
@@ -13104,6 +13473,7 @@ def main():
     load_polish_css()
     load_fixes_css()
     load_icon_css()
+    inject_xmas()
     _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
