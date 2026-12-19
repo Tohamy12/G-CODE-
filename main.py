@@ -4436,6 +4436,7 @@ LOGIN_FX_JS = r"""
     var WHITE = [233, 228, 252], VIOLET = [167, 139, 250], GREEN = [52, 211, 153], RED = [248, 113, 113], PINK = [253, 164, 175];
     var t0 = performance.now() - (reduce ? 1900 : 0), last = t0, fired1 = false, fired2 = false;
     var tEnd = KIND === 'ok' ? 2.95 : 2.6;
+    var SPEED = KIND === 'ok' ? 1.8 : 1;
 
     if (KIND !== 'ok') {                                   // اهتزاز الحقل + بداية النط
       try { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-6px)' },
@@ -4444,7 +4445,7 @@ LOGIN_FX_JS = r"""
     }
 
     function frame(now) {
-      var t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      var t = (now - t0) / 1000 * SPEED, dt = Math.min(0.05, (now - last) / 1000); last = now;
       g.clearRect(0, 0, W, H);
       g.globalCompositeOperation = 'source-over';
       var col, d, q, px, py, lp, al, rr, fade;
@@ -4709,7 +4710,7 @@ def auth_screen():
                         if status == "ok":
                             st.session_state["_auth_welcome"] = "login"
                             login_fx("ok", len(password))
-                            time.sleep(1.5)          # عشان النقط تلحق تتلم وتعمل علامة الصح قبل ما الصفحة تتبدل
+                            time.sleep(2.0)          # عشان النقط تلحق تتلم وتعمل علامة الصح قبل ما الصفحة تتبدل
                             st.rerun()
                         elif status == "locked":
                             st.error(lock_message(login_lock_remaining(login_key(email))))
@@ -11287,6 +11288,9 @@ SPLASH_HTML = SPLASH_HTML.replace("__L1__", _s2_letters("Think Beyond.", 3.85))
 def show_splash():
     """سبلاش واحدة متصلة: الشعار والتحميل ثم الجملة Think Beyond. Become More. وبعدها بس التطبيق يظهر.
     بتظهر مرة في الجلسة، والضغط عليها بيقفلها."""
+    if os.environ.get("GCODE_SPLASH", "0") != "1":
+        st.session_state.splash_done = True
+        return
     if st.session_state.get("splash_done"):
         return
     st.session_state.splash_done = True
@@ -11328,6 +11332,14 @@ def show_auth_welcome(user):
     if _tm and hasattr(st, "toast"):
         st.toast(_tm, icon="\u2705")
     kind = st.session_state.pop("_auth_welcome", None)
+    if kind:
+        try:
+            import streamlit.components.v1 as components
+            components.html(
+                "<script>try{var D=window.parent.document;var c=D.getElementById('gx-login-fx');if(c)c.remove();"
+                "var s=D.getElementById('gx-login-script');if(s)s.remove();}catch(e){}</script>", height=0)
+        except Exception:
+            pass
     if not kind:
         return
     first = str((user or {}).get("name") or "").strip().split(" ")[0]
@@ -14064,6 +14076,48 @@ def xmas_admin_panel():
             st.caption("Currently hidden for students." if not cur else "Currently hidden: it is outside the Christmas season.")
 
 
+PERF_CSS = """
+<style>
+html body *, html body *::before, html body *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+html body .stApp .block-container > [data-testid="stVerticalBlock"] > div,
+html body .stApp [class*="st-key-content_panel"] > div,
+html body .stApp [class*="st-key-side_panel"] > div,
+html body .stApp [data-testid="stColumn"],
+html body .stApp [data-testid="stVerticalBlockBorderWrapper"],
+html body .stApp [data-testid="stMetric"], html body .stApp [data-testid="stAlert"],
+html body .stApp [data-testid="stDataFrame"], html body .stApp [data-baseweb="tab-panel"],
+html body .stApp .metric-card, html body .stApp .glass-card, html body .stApp .tag,
+html body .stApp .welcome-banner, html body .stApp .dh, html body .stApp .fade-in,
+html body .stApp .section-heading::after, html body .stApp [data-testid="stImage"] img,
+html body .stApp [data-testid="stChatMessage"], html body .stApp .ai-hero,
+html body .stApp [class*="st-key-tcard_"], html body .stApp [class*="st-key-plcard_"] {
+    animation: none !important; animation-timeline: auto !important; }
+html body .stApp::before, html body .stApp::after, html body .orb,
+html body .welcome-banner::before, html body .welcome-banner::after,
+html body .ad-slot::before, html body .ad-slot::after, html body .ad-slot b,
+html body .side-logo, html body .side-logo::after, html body .side-me-av,
+html body .sc-ring, html body .nav-badge, html body .side-cont-bar i::after,
+html body .thumb-ph::before, html body .hero-panel::before, html body .hero-panel::after,
+html body .status-open, html body .status-pending, html body .stFormSubmitButton > button,
+html body .top-avatar::before, html body .xmas-bokeh, html body .auth-hero::before, html body .auth-hero::after,
+html body .ah-dots i, html body .ah-chips span, html body .login-logo { animation: none !important; }
+html body .stApp .st-key-auth_tabs::before, html body .stApp .st-key-auth_admin_box::before { animation: none !important; }
+html body .stApp [class*="st-key-side_panel"] [data-testid="stIconMaterial"]::before { animation: none !important; }
+html body .stApp [class*="st-key-tcard_"], html body .stApp [data-testid="stVerticalBlockBorderWrapper"] { box-shadow: none !important; }
+
+/* بدون علامة التحميل: الشريط المتحرك فوق، ودوّارة Running، وتعتيم العناصر وقت إعادة التشغيل */
+html body .stApp[data-test-script-state="running"] header[data-testid="stHeader"]::after,
+html body .stApp header[data-testid="stHeader"]::after { content: none !important; display: none !important; animation: none !important; }
+html body .stApp [data-testid="stDecoration"] { display: none !important; animation: none !important; }
+html body .stApp [data-testid="stStatusWidget"], html body [data-testid="stStatusWidget"],
+html body .stApp [data-testid="stAppRunningIcon"], html body .stApp [class*="StatusWidget"] { display: none !important; visibility: hidden !important; }
+html body .stApp [data-stale="true"], html body .stApp [data-stale] { opacity: 1 !important; transition: none !important; filter: none !important; }
+html body .stApp [data-testid="stAppViewContainer"], html body .stApp [data-testid="stMain"] { transition: none !important; }
+html body .stApp * { scroll-behavior: auto !important; }
+</style>
+"""
+
+
 def main():
     initialize_session()
     _daily_backup(date.today().isoformat())
@@ -14078,10 +14132,11 @@ def main():
     load_fixes_css()
     load_icon_css()
     inject_xmas()
-    _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
+    _gm = os.environ.get("GCODE_GLASS", "lite").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
     md(palette_css(light=st.session_state.get("theme", "dark") == "light"))
+    md(PERF_CSS)
     if i18n:
         i18n.render_switch()   # زرار العربي / English + اتجاه RTL
 
