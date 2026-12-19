@@ -4330,6 +4330,141 @@ _LOCK_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
              '<rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></svg>')
 
 
+LOGIN_FX_JS = r"""
+(function () {
+  var P = window.parent, D = P.document, KIND = __KIND__, N = __N__;
+  var old = D.getElementById('gx-login-fx'); if (old) old.remove();
+  var reduce = P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var tries = 0;
+  function start() {
+    var inp = D.querySelector('[data-testid="stForm"] input[type="password"]') || D.querySelector('input[type="password"]');
+    if (!inp) { if (++tries < 30) P.setTimeout(start, 40); return; }
+    run(inp);
+  }
+  function lerp(a, b, t) { return a + (b - a) * t; }
+  function clamp(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
+  function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  function easeOutBack(t) { var c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+  function mix(c1, c2, t) { return [Math.round(lerp(c1[0], c2[0], t)), Math.round(lerp(c1[1], c2[1], t)), Math.round(lerp(c1[2], c2[2], t))]; }
+
+  function run(inp) {
+    var r = inp.getBoundingClientRect(), cs = P.getComputedStyle(inp), dpr = Math.min(P.devicePixelRatio || 1, 2);
+    var pad = 16, W = r.width + pad * 2, H = r.height + pad * 2, cx = W / 2, cy = H / 2;
+    var cv = D.createElement('canvas'); cv.id = 'gx-login-fx';
+    cv.style.cssText = 'position:fixed;left:' + (r.left - pad) + 'px;top:' + (r.top - pad) + 'px;width:' + W + 'px;height:' + H + 'px;pointer-events:none;z-index:999999;';
+    cv.width = W * dpr; cv.height = H * dpr;
+    var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    D.body.appendChild(cv);
+    var prevFill = inp.style.webkitTextFillColor, prevCaret = inp.style.caretColor;
+    inp.style.webkitTextFillColor = 'transparent'; inp.style.caretColor = 'transparent';
+    function restore() { inp.style.webkitTextFillColor = prevFill; inp.style.caretColor = prevCaret; }
+
+    var m = D.createElement('canvas').getContext('2d'); m.font = cs.fontSize + ' ' + cs.fontFamily;
+    var bw = m.measureText('\u2022').width || 9, padL = parseFloat(cs.paddingLeft) || 12;
+    var M = Math.max(N, 12), dots = [], i;
+    for (i = 0; i < M; i++) {
+      var k = Math.min(i, N - 1), x0 = pad + padL + (k + 0.5) * bw;
+      dots.push({ x0: x0, y0: cy, x: x0, y: cy, vx: 0, vy: 0, a: i < N ? 1 : 0, r: Math.max(2.6, bw * 0.3), sw: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 7) });
+    }
+
+    // أهداف الشكل النهائي
+    var tg = [];
+    if (KIND === 'ok') {                                   // علامة صح من نقط
+      var A = [cx - 14, cy + 1], B = [cx - 5, cy + 10], C = [cx + 15, cy - 10];
+      var l1 = Math.hypot(B[0] - A[0], B[1] - A[1]), l2 = Math.hypot(C[0] - B[0], C[1] - B[1]), tot = l1 + l2;
+      for (i = 0; i < M; i++) {
+        var d = tot * i / (M - 1);
+        tg.push(d <= l1 ? [lerp(A[0], B[0], d / l1), lerp(A[1], B[1], d / l1)] : [lerp(B[0], C[0], (d - l1) / l2), lerp(B[1], C[1], (d - l1) / l2)]);
+      }
+    } else {                                               // علامة غلط (X) من نقط
+      var h = Math.ceil(M / 2);
+      for (i = 0; i < M; i++) {
+        var s1 = i < h, j = s1 ? i : i - h, cnt = s1 ? h : M - h, t = cnt > 1 ? j / (cnt - 1) : 0.5;
+        tg.push(s1 ? [lerp(cx - 12, cx + 12, t), lerp(cy - 12, cy + 12, t)] : [lerp(cx + 12, cx - 12, t), lerp(cy - 12, cy + 12, t)]);
+      }
+    }
+    var WHITE = [233, 228, 252], GREEN = [52, 211, 153], RED = [248, 113, 113];
+    var FINAL = KIND === 'ok' ? GREEN : RED;
+    var t0 = performance.now() - (reduce ? 1700 : 0), last = t0, bounced = false;
+
+    if (KIND !== 'ok') {                                   // اهتزاز الحقل + بداية النط
+      var box = inp.closest('[data-baseweb="input"]') || inp.parentElement;
+      try { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-6px)' },
+                         { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }], { duration: 520, easing: 'cubic-bezier(.36,.07,.19,.97)' }); } catch (e) {}
+      for (i = 0; i < M; i++) { dots[i].vx = (Math.random() - 0.5) * 360; dots[i].vy = -(140 + Math.random() * 260); dots[i].a = 1; }
+    }
+
+    function frame(now) {
+      var t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      g.clearRect(0, 0, W, H);
+      g.globalCompositeOperation = 'source-over';
+      var col;
+      if (KIND === 'ok') {
+        // 0 → 0.5: النقط بتتلم ناحية النص | 0.5 → 0.62: نبضة | 0.58 → 1.2: بتتشكل علامة صح
+        var gat = easeInOut(clamp(t / 0.5));
+        for (i = 0; i < M; i++) {
+          var d = dots[i], gx = cx + (i - M / 2) * 0.35 * (1 - gat), gy = cy;
+          var px = lerp(d.x0, gx, gat), py = lerp(d.y0, gy, gat) + Math.sin(Math.PI * gat) * d.sw;
+          var f = clamp((t - 0.58 - i * 0.014) / 0.55);
+          if (f > 0) { var e = easeOutBack(f); px = lerp(gx, tg[i][0], e); py = lerp(gy, tg[i][1], e); }
+          col = mix(WHITE, FINAL, clamp((t - 0.35) / 0.4));
+          var al = i < N ? 1 : clamp((t - 0.1) / 0.3);
+          var rr = d.r * (1 + 0.25 * clamp((t - 0.6) / 0.4));
+          g.shadowColor = 'rgba(' + col.join(',') + ',.8)'; g.shadowBlur = 7 + 6 * clamp((t - 0.6) / 0.5);
+          g.fillStyle = 'rgba(' + col.join(',') + ',' + al + ')';
+          g.beginPath(); g.arc(px, py, rr, 0, 6.2832); g.fill();
+        }
+        var pr = clamp((t - 0.46) / 0.22);
+        if (pr > 0 && pr < 1) {
+          g.shadowBlur = 0; g.strokeStyle = 'rgba(52,211,153,' + (0.55 * (1 - pr)) + ')'; g.lineWidth = 2;
+          g.beginPath(); g.arc(cx, cy, 4 + pr * 20, 0, 6.2832); g.stroke();
+        }
+        if (t < 2.4) P.requestAnimationFrame(frame); else { cv.remove(); restore(); }
+      } else {
+        // 0 → 0.8: بتتنطط جوه الحقل وبتحمرّ | 0.8 → 1.45: بتروح تعمل X | بعدها بتختفي
+        var fade = 1 - clamp((t - 2.0) / 0.35);
+        for (i = 0; i < M; i++) {
+          var q = dots[i];
+          if (t < 0.85) {
+            q.vy += 1100 * dt; q.x += q.vx * dt; q.y += q.vy * dt;
+            var lx = pad + 5, rx = W - pad - 5, ty = pad + 5, by = H - pad - 5;
+            if (q.x < lx) { q.x = lx; q.vx = Math.abs(q.vx) * 0.8; } else if (q.x > rx) { q.x = rx; q.vx = -Math.abs(q.vx) * 0.8; }
+            if (q.y > by) { q.y = by; q.vy = -Math.abs(q.vy) * 0.74; if (Math.abs(q.vy) < 70) q.vy = -(110 + Math.random() * 90); }
+            if (q.y < ty) { q.y = ty; q.vy = Math.abs(q.vy) * 0.6; }
+          } else {
+            var k2 = 1 - Math.exp(-dt * (13 - Math.min(5, i * 0.25)));
+            q.x += (tg[i][0] - q.x) * k2; q.y += (tg[i][1] - q.y) * k2;
+          }
+          col = mix(WHITE, FINAL, clamp(t / 0.4));
+          g.shadowColor = 'rgba(' + col.join(',') + ',.75)'; g.shadowBlur = 7;
+          g.fillStyle = 'rgba(' + col.join(',') + ',' + (fade * (i < N ? 1 : clamp(t / 0.15))) + ')';
+          g.beginPath(); g.arc(q.x, q.y, q.r * (1 + 0.2 * clamp((t - 1.1) / 0.3)), 0, 6.2832); g.fill();
+        }
+        if (t < 2.4) P.requestAnimationFrame(frame); else { cv.remove(); restore(); }
+      }
+    }
+    P.requestAnimationFrame(frame);
+  }
+  start();
+})();
+"""
+
+
+def login_fx(kind, n):
+    """أنيميشن نقط الباسورد: ok = بتتلم وتعمل علامة صح، bad = بتتنطط وتعمل علامة غلط. (بنبعت عدد الحروف بس.)"""
+    try:
+        import streamlit.components.v1 as components
+        js = LOGIN_FX_JS.replace("__KIND__", json.dumps(kind)).replace("__N__", str(max(1, min(int(n), 22))))
+        loader = ("(function(){try{var P=window.parent,D=P.document;var o=D.getElementById('gx-login-script');if(o)o.remove();"
+                  "var s=D.createElement('script');s.id='gx-login-script';s.textContent=" + json.dumps(js) + ";D.head.appendChild(s);}catch(e){}})();")
+        md('<style>[class*="st-key-gx_fx_holder"]{position:absolute !important;width:0 !important;height:0 !important;'
+           'overflow:hidden !important;margin:0 !important;}</style>')
+        with st.container(key="gx_fx_holder"):
+            components.html("<script>" + loader + "</script>", height=0)
+    except Exception:
+        pass
+
+
 def auth_screen():
     md(_auth_css())
     _caps_lock_watch()
@@ -4411,6 +4546,8 @@ def auth_screen():
                         status = login_user(email, password)
                         if status == "ok":
                             st.session_state["_auth_welcome"] = "login"
+                            login_fx("ok", len(password))
+                            time.sleep(1.5)          # عشان النقط تلحق تتلم وتعمل علامة الصح قبل ما الصفحة تتبدل
                             st.rerun()
                         elif status == "locked":
                             st.error(lock_message(login_lock_remaining(login_key(email))))
@@ -4418,6 +4555,7 @@ def auth_screen():
                             st.warning("Please confirm your email first. We sent you a link when you created the account.")
                         else:
                             st.error("Incorrect email, phone number or password.")
+                            login_fx("bad", len(password))
 
                 if st.session_state.get("unverified_email"):
                     if st.button("Send the confirmation email again", key="resend_verify", use_container_width=True):
@@ -10451,14 +10589,55 @@ def _icon_data_url(name, stroke=None):
     return svg.replace("%", "%25").replace("<", "%3C").replace(">", "%3E").replace("#", "%23")
 
 
-def _icon_glyph_rules(sel, name, size="1.25rem", box=True):
+# أيقونات السايدبار: ستايل Duotone (خط + تعبئة خفيفة شفافة) بدل الخط الفاضي. الداشبورد عداد (gauge).
+_NAV_FILL = {   # أي عناصر في الأيقونة بنملاها بلون خفيف (ترتيب العنصر جوه الـ SVG)
+    "heart": [0], "wallet": [0], "bell": [0], "payments": [0], "tag": [0], "backup": [0], "bot": [0], "school": [0],
+    "pin": [0], "receipt": [0], "inbox": [1], "account": [0], "book": [0], "video": [0], "megaphone": [0], "medical": [0],
+    "groups": [0, 2], "user_check": [0], "shapes": [0, 1, 2], "trophy": [2], "wrench": [0], "chart": [0], "mail": [0],
+    "shield_user": [0], "calendar": [0],
+}
+_NAV_CUSTOM = {
+    "dashboard": ('<path d="M3.5 16.5A8.5 8.5 0 0 1 20.5 16.5Z" fill="#000" fill-opacity="__OP__" stroke="none"/>'
+                  '<path d="M3.5 16.5A8.5 8.5 0 0 1 20.5 16.5"/><path d="M12 16.5l3.9-5.4"/>'
+                  '<circle cx="12" cy="16.5" r="1.6" fill="#000"/><path d="M6 20.5h12"/>'),
+}
+
+
+def _nav_body(name, active=False):
+    op = "0.38" if active else "0.24"
+    if name in _NAV_CUSTOM:
+        return _NAV_CUSTOM[name].replace("__OP__", op)
+    body = _ICON_BODIES.get(name, "")
+    fills = _NAV_FILL.get(name)
+    if not fills:
+        return body
+    out, last = [], 0
+    for i, m in enumerate(re.finditer(r"<(?:path|rect|circle)\b[^>]*/>", body)):
+        out.append(body[last:m.start()])
+        tag = m.group(0)
+        if i in fills:
+            tag = re.sub(r"^<(\w+)", rf"<\1 fill='#000' fill-opacity='{op}'", tag, count=1)
+        out.append(tag)
+        last = m.end()
+    out.append(body[last:])
+    return "".join(out)
+
+
+def _nav_icon_url(name, active=False):
+    svg = ('<svg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'#000\' '
+           f'stroke-width=\'{_ICON_STROKE_ACTIVE if active else _ICON_STROKE}\' stroke-linecap=\'round\' stroke-linejoin=\'round\'>'
+           + _nav_body(name, active).replace('"', "'") + '</svg>')
+    return svg.replace("%", "%25").replace("<", "%3C").replace(">", "%3E").replace("#", "%23")
+
+
+def _icon_glyph_rules(sel, name, size="1.25rem", box=True, var="ic"):
     """sel بيشاور على الحاوية، والأيقونة جواها [data-testid=stIconMaterial]."""
     span = f'{sel} [data-testid="stIconMaterial"]'
     sizing = f" width: {size} !important; height: {size} !important;" if box else ""
     return (f'{span} {{ font-size: 0 !important; display: inline-flex !important; align-items: center; '
             f'justify-content: center;{sizing} }}\n'
             f'{span}::before {{ content: ""; display: block; width: {size}; height: {size}; background-color: currentColor; '
-            f'-webkit-mask: var(--ic-{name}) center / contain no-repeat; mask: var(--ic-{name}) center / contain no-repeat; }}\n')
+            f'-webkit-mask: var(--{var}-{name}) center / contain no-repeat; mask: var(--{var}-{name}) center / contain no-repeat; }}\n')
 
 
 def _build_icon_css():
@@ -10467,7 +10646,7 @@ def _build_icon_css():
     # --- السايدبار: كل عنصر في القايمة بأيقونته (مفتاح الزرار nav_<slug> وبيضاف عليه __on للصفحة الحالية)
     items = list(dict.fromkeys(list(NAV_ICONS) + [i for items in MENUS.values() for i in items]))
     nav_names = sorted({_ICON_FOR_MATERIAL.get(NAV_ICONS.get(i, "circle"), "circle") for i in items})
-    css += ":root {" + "".join(f' --ic-{n}-on: url("data:image/svg+xml,{_icon_data_url(n, _ICON_STROKE_ACTIVE)}");' for n in nav_names) + " }\n"
+    css += ":root {" + "".join(f' --nv-{n}: url("data:image/svg+xml,{_nav_icon_url(n)}"); --nv-{n}-on: url("data:image/svg+xml,{_nav_icon_url(n, True)}");' for n in nav_names) + " }\n"
     SB = 'html body section[data-testid="stSidebar"]'
     NAV = f'{SB} [class*="st-key-nav_"]'
     ICON = '[data-testid="stIconMaterial"]'
@@ -10489,11 +10668,11 @@ def _build_icon_css():
         slug = side_slug(item)
         post = "[class][class][class][class] button"
         sel = f'{SB} :is([class~="st-key-nav_{slug}"], [class~="st-key-nav_{slug}__on"]){post}'
-        css += _icon_glyph_rules(sel, icon, size="24px", box=False)
+        css += _icon_glyph_rules(sel, icon, size="24px", box=False, var="nv")
         # أيقونة الصفحة الحالية: تدرّج لوني وخط أسمك
         css += (f'{SB} [class~="st-key-nav_{slug}__on"][class][class][class][class][class][class][class] button {ICON}::before '
                 f'{{ background-color: transparent; background-image: linear-gradient(135deg, #8B5CF6, #E879F9); '
-                f'-webkit-mask-image: var(--ic-{icon}-on); mask-image: var(--ic-{icon}-on); }}\n')
+                f'-webkit-mask-image: var(--nv-{icon}-on); mask-image: var(--nv-{icon}-on); }}\n')
     # --- باقي الأزرار
     for sel, icon in _ICON_BUTTONS:
         css += _icon_glyph_rules(f'.stApp {sel}[class][class] button', icon)
@@ -10698,8 +10877,15 @@ def topbar(user):
     if hidden:
         st.button("Menu", key="top_menu", icon=":material/menu:",
                   on_click=show_sidebar_menu, args=(True,), help="Show the menu")
+    xm_html = xmas_countdown_html() if xmas_active() else ""
+    if xm_html:
+        md(xmas_banner_css())
     with st.container(key="topbar"):
-        c_title, c_user = st.columns([5, 3], vertical_alignment="center")
+        if xm_html:
+            c_title, c_mid, c_user = st.columns([3, 4, 3], vertical_alignment="center")
+            c_mid.markdown(f'<div class="xmas-tb">{xm_html}</div>', unsafe_allow_html=True)
+        else:
+            c_title, c_user = st.columns([5, 3], vertical_alignment="center")
         c_title.markdown(title_html, unsafe_allow_html=True)
         c_user.markdown(user_html, unsafe_allow_html=True)
 
@@ -13137,13 +13323,15 @@ def xmas_active():
 XMAS_JS = r"""
 (function () {
   var P = window.parent, D = P.document, ON = __ON__;
-  ['gx-snow', 'gx-lights', 'gx-toggle', 'gx-style', 'gx-fw'].forEach(function (id) {
+  ['gx-snow', 'gx-lights', 'gx-toggle', 'gx-style', 'gx-fw', 'gx-baubles', 'gx-spark', 'gx-tint', 'gx-tint-btn'].forEach(function (id) {
     var e = D.getElementById(id); if (e) e.remove();
   });
   if (P.__gxRaf) { P.cancelAnimationFrame(P.__gxRaf); P.__gxRaf = 0; }
   if (P.__gxResize) { P.removeEventListener('resize', P.__gxResize); P.__gxResize = null; }
   if (P.__gxCd) { P.clearInterval(P.__gxCd); P.__gxCd = 0; }
   if (P.__gxMo) { P.__gxMo.disconnect(); P.__gxMo = null; }
+  if (P.__gxPd) { D.removeEventListener('pointerdown', P.__gxPd, true); P.__gxPd = null; }
+  if (P.__gxMov) { D.removeEventListener('mouseover', P.__gxMov, true); P.__gxMov = null; }
   Array.prototype.forEach.call(D.querySelectorAll('.gx-cap,.gx-ice'), function (e) { e.remove(); });
   Array.prototype.forEach.call(D.querySelectorAll('[data-gx-pos]'), function (e) { e.style.position = ''; e.removeAttribute('data-gx-pos'); });
   if (!ON) return;
@@ -13165,11 +13353,24 @@ XMAS_JS = r"""
     '.gx-bulb::before{content:"";position:absolute;left:1.5px;top:-3px;width:4px;height:4px;background:#241f2b;border-radius:1px;}' +
     '@keyframes gxFl{0%,100%{opacity:1}22%{opacity:.88}41%{opacity:1}63%{opacity:.8}82%{opacity:.96}}' +
     '#gx-snow{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:999996;}' +
-    '#gx-toggle{position:fixed;left:14px;bottom:14px;z-index:999998;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);' +
+    '#gx-toggle,#gx-tint-btn{position:fixed;left:14px;bottom:14px;z-index:999998;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);' +
     'background:rgba(24,18,40,0.72);color:#EADFFF;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;' +
     'backdrop-filter:blur(8px);box-shadow:0 6px 18px rgba(0,0,0,0.35);transition:opacity .25s ease;}' +
-    '#gx-toggle.off{opacity:0.5;}#gx-toggle:hover{opacity:1;}' +
-    '@media (prefers-reduced-motion: reduce){.gx-bulb{animation:none;}}';
+    '#gx-toggle.off,#gx-tint-btn.off{opacity:0.5;}#gx-toggle:hover,#gx-tint-btn:hover{opacity:1;}#gx-tint-btn{left:58px;}' +
+    '#gx-tint{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:999990;mix-blend-mode:screen;' +
+    'background:radial-gradient(ellipse at 50% -10%,rgba(150,195,255,.16),rgba(150,195,255,0) 60%),linear-gradient(180deg,rgba(120,170,255,.07),rgba(170,205,255,.03));}' +
+    '#gx-baubles{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:999995;}' +
+    '.gx-bauble{position:absolute;width:0;height:0;transform-origin:50% 0;animation:gxSway var(--d) ease-in-out var(--dl) infinite alternate;}' +
+    '.gx-bauble::before{content:"";position:absolute;left:-0.5px;top:0;width:1px;height:var(--l);background:linear-gradient(#cdb878,#8f7a3e);}' +
+    '.gx-bauble i{position:absolute;left:calc(var(--s) / -2);top:var(--l);width:var(--s);height:var(--s);border-radius:50%;' +
+    'background:radial-gradient(circle at 33% 27%,rgba(255,255,255,.95) 0,rgba(255,255,255,.5) 7%,rgba(255,255,255,0) 20%),radial-gradient(circle at 50% 46%,var(--c1) 0,var(--c2) 58%,var(--c3) 100%);' +
+    'box-shadow:inset -2px -3px 6px rgba(0,0,0,.5),inset 1px 1px 3px rgba(255,255,255,.28),0 3px 7px rgba(0,0,0,.45);}' +
+    '.gx-bauble i::before{content:"";position:absolute;left:50%;top:-4px;width:8px;height:5px;margin-left:-4px;border-radius:2px 2px 1px 1px;' +
+    'background:linear-gradient(90deg,#7d6a33,#f4de92 45%,#8e7a3a);box-shadow:0 1px 1px rgba(0,0,0,.35);}' +
+    '.gx-bauble i::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border-radius:50%;' +
+    'background:radial-gradient(ellipse at 68% 82%,rgba(255,255,255,.2) 0,rgba(255,255,255,0) 42%);}' +
+    '@keyframes gxSway{from{transform:rotate(-3.2deg)}to{transform:rotate(3.2deg)}}' +
+    '@media (prefers-reduced-motion: reduce){.gx-bulb,.gx-bauble{animation:none;}}';
   D.head.appendChild(st);
 
   // ---------- أضواء دافية على سلك ----------
@@ -13180,6 +13381,7 @@ XMAS_JS = r"""
     ['#FFF2D2', 'rgba(255,230,170,.70)', 'rgba(255,205,120,.28)'],
     ['#FFC978', 'rgba(255,180,85,.75)',  'rgba(255,150,50,.30)']
   ];
+  var BAUBLES = [['#ff6a72', '#c4121f', '#4a0409'], ['#fff0b0', '#d6a52e', '#6e4b0c'], ['#c4b5fd', '#7c3aed', '#2a0f63'], ['#8ee0b4', '#1f8a58', '#063a22']];
   function buildLights() {
     var W = P.innerWidth, swagW = small ? 150 : 215, n = Math.max(2, Math.round(W / swagW)), sw = W / n;
     var sag = small ? 13 : 20, per = Math.max(3, Math.round(sw / (small ? 36 : 40)));
@@ -13195,6 +13397,16 @@ XMAS_JS = r"""
     }
     lights.style.height = h + 'px';
     lights.innerHTML = '<svg width="' + W + '" height="' + h + '"><path d="' + d + '" fill="none" stroke="#15111c" stroke-opacity=".78" stroke-width="1.3"/></svg>' + bulbs;
+    var oldB = D.getElementById('gx-baubles'); if (oldB) oldB.remove();
+    var bz = D.createElement('div'); bz.id = 'gx-baubles'; var bh = '';
+    for (var q = 1; q < n; q++) {
+      var bx = q * sw;
+      if (!small && Math.abs(bx - W / 2) < 130) continue;           // بعيد عن العداد اللي في نص التوب بار
+      var bc = BAUBLES[(q * 3 + 1) % 4], sz = (small ? 15 : 18) + (q % 3) * 2, ln = 6 + (q * 5) % 5;
+      bh += '<b class="gx-bauble" style="left:' + bx.toFixed(1) + 'px;top:1px;--l:' + ln + 'px;--s:' + sz + 'px;--c1:' + bc[0] + ';--c2:' + bc[1] + ';--c3:' + bc[2] +
+            ';--d:' + (4.6 + (q % 4) * 0.9).toFixed(1) + 's;--dl:-' + ((q * 1.3) % 5).toFixed(1) + 's"><i></i></b>';
+    }
+    bz.innerHTML = bh; D.body.appendChild(bz);
   }
   buildLights();
   D.body.appendChild(lights);
@@ -13273,6 +13485,82 @@ XMAS_JS = r"""
     if (snowOff) ctx.clearRect(0, 0, W, H);
   };
   D.body.appendChild(btn);
+
+  // ---------- ثيم شتوي اختياري (لمسة زرقاء باردة خفيفة) ----------
+  var tintOn = false;
+  try { tintOn = P.localStorage.getItem('gx_tint') === '1'; } catch (e) {}
+  var tint = D.createElement('div'); tint.id = 'gx-tint';
+  var tbtn = D.createElement('button'); tbtn.id = 'gx-tint-btn'; tbtn.type = 'button'; tbtn.title = 'Winter tint';
+  tbtn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">' +
+                   '<path d="M12 3l6 7-6 11-6-11z"/><path d="M6 10h12"/></svg>';
+  function applyTint() {
+    if (tintOn) { if (!tint.parentNode) D.body.appendChild(tint); } else if (tint.parentNode) tint.remove();
+    tbtn.className = tintOn ? '' : 'off';
+  }
+  tbtn.onclick = function () {
+    tintOn = !tintOn; applyTint();
+    try { P.localStorage.setItem('gx_tint', tintOn ? '1' : '0'); } catch (e) {}
+  };
+  applyTint();
+  D.body.appendChild(tbtn);
+
+  // ---------- لمعة ذهبية: شرارات صغيرة جداً على الأزرار الرئيسية ----------
+  var spark = null, sctx = null, sparts = [], sraf = 0, slast = 0, glow = null;
+  function glowSprite() {
+    if (glow) return glow;
+    glow = D.createElement('canvas'); glow.width = glow.height = 32;
+    var g = glow.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, 'rgba(255,248,225,1)'); gr.addColorStop(0.25, 'rgba(255,214,140,.65)'); gr.addColorStop(1, 'rgba(255,190,90,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+    return glow;
+  }
+  function sparkLoop(now) {
+    var dt = Math.min(0.05, (now - slast) / 1000 || 0.016); slast = now;
+    sctx.clearRect(0, 0, P.innerWidth, P.innerHeight);
+    sctx.globalCompositeOperation = 'lighter';
+    for (var i = sparts.length - 1; i >= 0; i--) {
+      var p = sparts[i]; p.age += dt;
+      if (p.age >= p.life) { sparts.splice(i, 1); continue; }
+      var drag = 1 - 2.2 * dt; p.vx *= drag; p.vy = p.vy * drag + 140 * dt;
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      var al = Math.pow(1 - p.age / p.life, 1.3) * (0.65 + 0.35 * Math.random()), sz = p.r * 7;
+      sctx.globalAlpha = al; sctx.drawImage(glowSprite(), p.x - sz / 2, p.y - sz / 2, sz, sz);
+    }
+    sctx.globalAlpha = 1;
+    if (sparts.length) sraf = P.requestAnimationFrame(sparkLoop);
+    else { sraf = 0; sctx.clearRect(0, 0, P.innerWidth, P.innerHeight); }
+  }
+  function sparkAt(x, y, n, spread, lift) {
+    if (reduce) return;
+    if (!spark) {
+      spark = D.createElement('canvas'); spark.id = 'gx-spark';
+      spark.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:999999;';
+      sctx = spark.getContext('2d'); D.body.appendChild(spark);
+    }
+    if (!sparts.length) { spark.width = P.innerWidth * dpr; spark.height = P.innerHeight * dpr; sctx.setTransform(dpr, 0, 0, dpr, 0, 0); }
+    for (var i = 0; i < n; i++) {
+      var a = Math.random() * 6.2832, sp = 15 + Math.random() * spread;
+      sparts.push({ x: x, y: y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - lift, life: 0.45 + Math.random() * 0.6, age: 0, r: 0.5 + Math.random() * 1.1 });
+    }
+    if (!sraf) { slast = performance.now(); sraf = P.requestAnimationFrame(sparkLoop); }
+  }
+  function mainBtn(t) {
+    var b = t && t.closest ? t.closest('button') : null;
+    if (!b || !b.closest('[data-testid="stMain"]') || b.closest('[class*="st-key-fav"]')) return null;
+    return b;
+  }
+  var hoverB = null, hoverT = 0;
+  P.__gxPd = function (e) { if (mainBtn(e.target)) sparkAt(e.clientX, e.clientY, 14, 140, 35); };
+  P.__gxMov = function (e) {
+    var b = mainBtn(e.target); if (!b) return;
+    var now = Date.now(); if (b === hoverB && now - hoverT < 900) return;
+    hoverB = b; hoverT = now;
+    if ((b.getAttribute('data-testid') || '').indexOf('primary') < 0) return;
+    var r = b.getBoundingClientRect();
+    for (var i = 0; i < 5; i++) sparkAt(r.left + Math.random() * r.width, r.top + 3 + Math.random() * 6, 1, 38, 22);
+  };
+  D.addEventListener('pointerdown', P.__gxPd, true);
+  D.addEventListener('mouseover', P.__gxMov, true);
 
   // ---------- العداد التنازلي (بتوقيت جهاز الطالب) ----------
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
@@ -13457,13 +13745,21 @@ def xmas_banner_css():
         .xmas-count { gap: 9px; padding: 8px 12px; flex-wrap: wrap; }
         .xc-u b { font-size: 17px; } .xc-u { min-width: 28px; }
     }
-    .xmas-top { display: flex; justify-content: center; margin: 0 0 12px; }
-    .xmas-top .xmas-count, .xmas-top .xmas-ny { margin: 0; padding: 6px 18px; gap: 12px; border-radius: 14px; flex-wrap: wrap; justify-content: center;
-        background: linear-gradient(135deg, rgba(76,29,149,0.94), rgba(42,16,101,0.94)); border: 1px solid rgba(255,225,160,0.28);
-        box-shadow: 0 8px 22px -10px rgba(0,0,0,0.5); }
-    .xmas-top .xc-label { font-size: 10px; letter-spacing: 0.14em; }
-    .xmas-top .xc-u { min-width: 30px; } .xmas-top .xc-u b { font-size: 16px; } .xmas-top .xc-u small { font-size: 7.5px; }
-    .xmas-top .xny-t { font-size: 19px; } .xmas-top .xny-y { font-size: 11px; padding: 2px 9px; }
+    .xmas-tb { display: flex; justify-content: center; }
+    .xmas-tb .xmas-count, .xmas-tb .xmas-ny { margin: 0; padding: 5px 16px; gap: 11px; border-radius: 13px; flex-wrap: nowrap; justify-content: center;
+        background: linear-gradient(135deg, rgba(76,29,149,0.95), rgba(42,16,101,0.95)); border: 1px solid rgba(255,225,160,0.3);
+        box-shadow: 0 8px 22px -12px rgba(0,0,0,0.55); }
+    .xmas-tb .xc-label { font-size: 9.5px; letter-spacing: 0.12em; white-space: nowrap; }
+    .xmas-tb .xc-u { min-width: 28px; } .xmas-tb .xc-u b { font-size: 15px; } .xmas-tb .xc-u small { font-size: 7px; }
+    .xmas-tb .xny-t { font-size: 17px; white-space: nowrap; } .xmas-tb .xny-y { font-size: 10.5px; padding: 2px 9px; }
+    @media (max-width: 1180px) { .xmas-tb .xc-label { display: none; } }
+    @media (max-width: 900px) { .xmas-tb .xc-u { min-width: 24px; } .xmas-tb .xc-u b { font-size: 13px; } .xmas-tb .xmas-count { padding: 4px 11px; gap: 8px; } }
+    .xmas-hello { text-align: center; padding: 6px 4px 12px; }
+    .xh-name { font-size: 30px; font-weight: 800; line-height: 1.15;
+        background: linear-gradient(100deg, #FFE9B0, #FFC96B 40%, #FFF6DC 70%, #FFD27A); -webkit-background-clip: text; background-clip: text;
+        color: transparent; -webkit-text-fill-color: transparent; }
+    .xh-line { width: 64px; height: 1px; margin: 12px auto; background: linear-gradient(90deg, transparent, rgba(255,225,160,0.8), transparent); }
+    .xmas-hello p { margin: 0; font-size: 14px; line-height: 1.7; color: #CFC6E4; }
     .dh.xmas { box-shadow: 0 0 0 1px rgba(255,214,150,0.22), 0 18px 44px -18px rgba(0,0,0,0.55); }
     .dh .xmas-kicker { margin: 0 0 8px; }
     .dh .xmas-count { margin-top: 10px; padding: 7px 12px; gap: 10px; flex-wrap: wrap; max-width: 100%; }
@@ -13473,14 +13769,33 @@ def xmas_banner_css():
     """
 
 
-def xmas_top_bar():
-    """العداد: شريط صغير في نص أعلى كل صفحة (مش جوه الهيرو)."""
-    if not xmas_active():
+def xmas_welcome_dialog(user):
+    """رسالة ترحيب موسمية بسيطة: بتظهر مرة واحدة بس لكل طالب في الموسم."""
+    try:
+        if not xmas_active() or (user or {}).get("role") != "student" or st.session_state.get("page") != "Dashboard":
+            return
+        if not hasattr(st, "dialog"):
+            return
+        key = f"xmas_hello_{user['id']}_{_eg_now().year}"
+        if wl_get(key, 0) > 0:
+            return
+        wl_set(key, 1)
+    except Exception:
         return
-    html = xmas_countdown_html()
-    if html:
+    first = str(user.get("name") or "").strip().split(" ")[0]
+    ny = _eg_now().month == 1
+    title = "Happy New Year" if ny else "Happy Holidays"
+    body = ("Wishing you a bright start to the new year. Keep learning, one step at a time." if ny else
+            "Wishing you a warm season with the people you love. Thank you for learning with us this year.")
+
+    @st.dialog(title)
+    def _hello():
         md(xmas_banner_css())
-        md(f'<div class="xmas-top">{html}</div>')
+        md(f'<div class="xmas-hello"><div class="xh-name">{esc(first) if first else "Dear student"}</div>'
+           f'<div class="xh-line"></div><p>{esc(body)}</p></div>')
+        if st.button("Continue", key="xmas_hello_go", use_container_width=True, type="primary"):
+            st.rerun()
+    _hello()
 
 
 def xmas_admin_panel():
@@ -13549,8 +13864,8 @@ def main():
 
     app_nav(user)
     topbar(user)
+    xmas_welcome_dialog(user)
     with st.container(key="content_panel"):
-        xmas_top_bar()
         render_page()
 
 
@@ -14148,6 +14463,11 @@ def honor_board_screen():
             """)
 
     spacer(10)
+    try:
+        if xmas_active():
+            md(xmas_banner_css() + '<div class="xmas-kicker">Season\'s Honor Roll</div>')
+    except Exception:
+        pass
     section_title("Top 10 Students")
     top = _q("""SELECT s.name AS name, SUM(p.points) AS pts,
                        (SELECT COUNT(*) FROM badges b WHERE b.student_id = s.id) AS nb
