@@ -3583,11 +3583,9 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover { transform: translate3d(0
 @keyframes mBob { 0%, 100% { transform: translate3d(0, 0, 0) rotate(0); } 50% { transform: translate3d(0, -10px, 0) rotate(5deg); } }
 @keyframes mGlow { 0%, 100% { box-shadow: 0 6px 18px rgba(124,58,237,0.32), 0 0 0 0 rgba(167,139,250,0.45); } 50% { box-shadow: 0 6px 18px rgba(124,58,237,0.32), 0 0 0 9px rgba(167,139,250,0); } }
 
-/* شريط تحميل رفيع فوق الصفحة وقت ما بتشتغل، ومن غير تعتيم العناصر القديمة */
-.stApp[data-test-script-state="running"] header[data-testid="stHeader"]::after { content: ""; position: fixed; top: 0; left: 0; width: 100%; height: 3px; z-index: 1000001;
-    background: linear-gradient(90deg, transparent, #A78BFA, #E9D5FF, transparent); animation: mLoad 1s linear infinite; }
-[data-testid="stStatusWidget"] { display: none !important; }
-[data-stale="true"] { opacity: 0.9 !important; transition: opacity 0.2s ease; }
+/* من غير شريط تحميل ولا تعتيم وقت إعادة التشغيل: الصفحة تفضل ثابتة والتحديث يحصل في مكانه */
+[data-testid="stStatusWidget"], [data-testid="stRunningIndicator"] { display: none !important; }
+[data-stale="true"] { opacity: 1 !important; transition: none !important; }
 
 /* تنبيهات وجداول وأزرار */
 div[data-testid="stAlert"] { animation: mSlideIn 0.4s ease backwards !important; }
@@ -4344,272 +4342,155 @@ LOGIN_FX_JS = r"""
   function lerp(a, b, t) { return a + (b - a) * t; }
   function clamp(t) { return t < 0 ? 0 : t > 1 ? 1 : t; }
   function easeInOut(t) { return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
-  function easeOutBack(t) { var c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); }
+  function easeOut(t) { return 1 - Math.pow(1 - t, 3); }
   function mix(c1, c2, t) { return [Math.round(lerp(c1[0], c2[0], t)), Math.round(lerp(c1[1], c2[1], t)), Math.round(lerp(c1[2], c2[2], t))]; }
 
   function run(inp) {
     var r = inp.getBoundingClientRect(), cs = P.getComputedStyle(inp), dpr = Math.min(P.devicePixelRatio || 1, 2);
-    var pad = 16, W = r.width + pad * 2, H = r.height + pad * 2, cx = W / 2, cy = H / 2;
+    var pad = 24, W = r.width + pad * 2, H = r.height + pad * 2, cx = W / 2, cy = H / 2;
     var cv = D.createElement('canvas'); cv.id = 'gx-login-fx';
     cv.style.cssText = 'position:fixed;left:' + (r.left - pad) + 'px;top:' + (r.top - pad) + 'px;width:' + W + 'px;height:' + H + 'px;pointer-events:none;z-index:999999;';
     cv.width = W * dpr; cv.height = H * dpr;
     var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0);
     D.body.appendChild(cv);
-    var prevFill = old ? '' : inp.style.webkitTextFillColor, prevCaret = old ? '' : inp.style.caretColor;
+    var prevFill = inp.style.webkitTextFillColor, prevCaret = inp.style.caretColor;
     inp.style.webkitTextFillColor = 'transparent'; inp.style.caretColor = 'transparent';
     function restore() { inp.style.webkitTextFillColor = prevFill; inp.style.caretColor = prevCaret; }
-    var box = inp.closest('[data-baseweb="input"]') || inp.parentElement;
-    function glow(rgb) {
-      if (reduce) return;
-      try { box.animate([{ boxShadow: '0 0 0 0 rgba(' + rgb + ',.6)' }, { boxShadow: '0 0 0 14px rgba(' + rgb + ',0)' }], { duration: 750, easing: 'ease-out' }); } catch (e) {}
-    }
 
     var m = D.createElement('canvas').getContext('2d'); m.font = cs.fontSize + ' ' + cs.fontFamily;
     var bw = m.measureText('\u2022').width || 9, padL = parseFloat(cs.paddingLeft) || 12;
     var M = Math.max(N, 12), dots = [], i;
     for (i = 0; i < M; i++) {
       var k = Math.min(i, N - 1), x0 = pad + padL + (k + 0.5) * bw;
-      dots.push({ x0: x0, y0: cy, x: x0, y: cy, vx: 0, vy: 0, a: i < N ? 1 : 0, r: Math.max(2.6, bw * 0.3), sw: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 7) });
+      dots.push({ x0: x0, y0: cy, x: x0, y: cy, px: x0, py: cy, vx: 0, vy: 0, r: Math.max(2.6, bw * 0.3), sw: (Math.random() < 0.5 ? -1 : 1) * (5 + Math.random() * 7) });
     }
+    var WHITE = [233, 228, 252];
+    var C = KIND === 'ok' ? [52, 211, 153] : [248, 113, 113], C2 = KIND === 'ok' ? [167, 243, 208] : [254, 202, 202];
+    var RAD = Math.max(12, Math.min(19, r.height * 0.4));
+    var t0 = performance.now() - (reduce ? 1700 : 0), last = t0, burstDone = false, sparks = [];
 
-    // ===== الأشكال النهائية: قفل (مقفول)، علامة صح، علامة غلط =====
-    var sh = 6.5, bodyTop = cy - 1, bodyBot = cy + 13, bodyL = cx - 10, bodyR = cx + 10;
-    var pts = [], shackleCnt = 0;
-    function pushLine(x1, y1, x2, y2) {
-      var n = Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 0.5)), q;
-      for (q = 0; q < n; q++) { var tt = q / n; pts.push([lerp(x1, x2, tt), lerp(y1, y2, tt)]); }
-    }
-    pushLine(cx - sh, bodyTop, cx - sh, bodyTop - 6);
-    var an = Math.round(Math.PI * sh / 0.5), q2;
-    for (q2 = 0; q2 < an; q2++) { var th = Math.PI + Math.PI * q2 / an; pts.push([cx + sh * Math.cos(th), bodyTop - 6 + sh * Math.sin(th)]); }
-    pushLine(cx + sh, bodyTop - 6, cx + sh, bodyTop);
-    shackleCnt = pts.length;
-    pushLine(bodyR, bodyTop, bodyR, bodyBot); pushLine(bodyR, bodyBot, bodyL, bodyBot);
-    pushLine(bodyL, bodyBot, bodyL, bodyTop); pushLine(bodyL, bodyTop, bodyR, bodyTop);
-    var lockTg = [], lockSh = [];
-    for (i = 0; i < M; i++) { var ix = Math.min(pts.length - 1, Math.floor(i / (M - 1) * (pts.length - 1))); lockTg.push(pts[ix]); lockSh.push(ix < shackleCnt); }
-    var pvx = cx + sh, pvy = bodyTop;                       // محور فتح القفل
-    function lockPos(i, ang, lift) {
-      var p = lockTg[i];
-      if (!lockSh[i] || (ang === 0 && lift === 0)) return p;
-      var dx = p[0] - pvx, dy = p[1] - pvy, c = Math.cos(ang), s = Math.sin(ang);
-      return [pvx + dx * c - dy * s, pvy + dx * s + dy * c + lift];
-    }
-    var ckTg = [], xTg = [];
-    var A = [cx - 14, cy + 1], B = [cx - 5, cy + 10], C = [cx + 15, cy - 10];
-    var l1 = Math.hypot(B[0] - A[0], B[1] - A[1]), l2 = Math.hypot(C[0] - B[0], C[1] - B[1]), tot = l1 + l2;
-    for (i = 0; i < M; i++) {
-      var d0 = tot * i / (M - 1);
-      ckTg.push(d0 <= l1 ? [lerp(A[0], B[0], d0 / l1), lerp(A[1], B[1], d0 / l1)] : [lerp(B[0], C[0], (d0 - l1) / l2), lerp(B[1], C[1], (d0 - l1) / l2)]);
-    }
-    var h = Math.ceil(M / 2);
-    for (i = 0; i < M; i++) {
-      var s1 = i < h, j = s1 ? i : i - h, cnt = s1 ? h : M - h, tq = cnt > 1 ? j / (cnt - 1) : 0.5;
-      xTg.push(s1 ? [lerp(cx - 12, cx + 12, tq), lerp(cy - 12, cy + 12, tq)] : [lerp(cx + 12, cx - 12, tq), lerp(cy - 12, cy + 12, tq)]);
-    }
+    // وهج حوالين حقل الباسورد + اهتزاز لو غلط
+    var box = inp.closest('[data-baseweb="input"]') || inp.parentElement, gc = C.join(',');
+    try {
+      box.animate([{ boxShadow: '0 0 0 0 rgba(' + gc + ',0)' }, { boxShadow: '0 0 0 2px rgba(' + gc + ',.75), 0 0 26px rgba(' + gc + ',.38)', offset: 0.3 },
+                   { boxShadow: '0 0 0 0 rgba(' + gc + ',0)' }], { duration: 1300, delay: KIND === 'ok' ? 650 : 0, easing: 'ease-out' });
+      if (KIND !== 'ok') box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-6px)' },
+                                      { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }], { duration: 520, easing: 'cubic-bezier(.36,.07,.19,.97)' });
+    } catch (e) {}
+    if (KIND !== 'ok') for (i = 0; i < M; i++) { dots[i].vx = (Math.random() - 0.5) * 360; dots[i].vy = -(140 + Math.random() * 260); }
 
-    // ===== شرر + حلقات =====
-    var sparks = [];
-    function burst(x, y, n, cols, spd) {
-      if (reduce) return;
-      for (var k = 0; k < n; k++) {
-        var a = Math.random() * 6.2832, s = (spd || 150) * (0.4 + Math.random() * 0.8);
-        sparks.push({ x: x, y: y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, life: 0, max: 0.55 + Math.random() * 0.45, r: 1.2 + Math.random() * 1.8, c: cols[k % cols.length] });
+    function glowOn(col, blur, a) { g.shadowColor = 'rgba(' + col.join(',') + ',' + (a == null ? 0.85 : a) + ')'; g.shadowBlur = blur; }
+    function dot(d, x, y, col, al) {                       // نقطة بذيل حركة خفيف
+      g.save(); glowOn(col, 7, 0.75);
+      var col2 = 'rgba(' + col.join(',') + ',' + al + ')', sp = Math.hypot(x - d.px, y - d.py);
+      if (sp > 1.2) { g.lineCap = 'round'; g.lineWidth = d.r * 1.5; g.strokeStyle = 'rgba(' + col.join(',') + ',' + (al * 0.4) + ')'; g.beginPath(); g.moveTo(d.px, d.py); g.lineTo(x, y); g.stroke(); }
+      g.fillStyle = col2; g.beginPath(); g.arc(x, y, d.r, 0, 6.2832); g.fill(); g.restore(); d.px = x; d.py = y;
+    }
+    function flash(f) {                                    // ومضة عند التقاء النقط
+      if (f <= 0 || f >= 1) return;
+      var rr = 6 + f * 26, gr = g.createRadialGradient(cx, cy, 0, cx, cy, rr);
+      gr.addColorStop(0, 'rgba(255,255,255,' + (0.9 * (1 - f)) + ')'); gr.addColorStop(0.4, 'rgba(' + C2.join(',') + ',' + (0.5 * (1 - f)) + ')'); gr.addColorStop(1, 'rgba(' + C.join(',') + ',0)');
+      g.save(); g.globalCompositeOperation = 'lighter'; g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, rr, 0, 6.2832); g.fill(); g.restore();
+    }
+    function ring(p, alpha, scale) {                       // دايرة: مسار خافت + قرص ناعم + قوس بيترسم + لمعة زجاج
+      var R = RAD * scale;
+      g.save(); g.lineCap = 'round';
+      g.strokeStyle = 'rgba(' + C.join(',') + ',' + (0.16 * alpha) + ')'; g.lineWidth = 3;
+      g.beginPath(); g.arc(cx, cy, R, 0, 6.2832); g.stroke();
+      var gr = g.createRadialGradient(cx, cy - R * 0.3, 0, cx, cy, R);
+      gr.addColorStop(0, 'rgba(' + C2.join(',') + ',' + (0.22 * alpha * p) + ')'); gr.addColorStop(1, 'rgba(' + C.join(',') + ',' + (0.07 * alpha * p) + ')');
+      g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, 6.2832); g.fill();
+      var sg = g.createLinearGradient(cx - R, cy - R, cx + R, cy + R); sg.addColorStop(0, 'rgb(' + C2.join(',') + ')'); sg.addColorStop(1, 'rgb(' + C.join(',') + ')');
+      glowOn(C, 12); g.strokeStyle = sg; g.globalAlpha = alpha; g.lineWidth = 3.2;
+      g.beginPath(); g.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + p * 6.2832); g.stroke();
+      g.shadowBlur = 0; g.globalAlpha = 0.3 * alpha * p; g.strokeStyle = '#fff'; g.lineWidth = 1.6;
+      g.beginPath(); g.arc(cx, cy, R - 4.5, Math.PI * 1.08, Math.PI * 1.42); g.stroke();
+      g.restore();
+    }
+    function stroke(pts, prog) {                           // خط بيترسم بالتدريج بطوله
+      if (prog <= 0) return;
+      var L = [], tot = 0, j;
+      for (j = 1; j < pts.length; j++) { L.push(Math.hypot(pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1])); tot += L[j - 1]; }
+      var want = tot * prog, acc = 0;
+      g.beginPath(); g.moveTo(pts[0][0], pts[0][1]);
+      for (j = 1; j < pts.length; j++) {
+        if (acc + L[j - 1] <= want) { g.lineTo(pts[j][0], pts[j][1]); acc += L[j - 1]; }
+        else { var f = (want - acc) / L[j - 1]; g.lineTo(lerp(pts[j - 1][0], pts[j][0], f), lerp(pts[j - 1][1], pts[j][1], f)); break; }
+      }
+      g.stroke();
+    }
+    function mark(p1, p2, alpha) {                         // علامة صح أو X بخط أبيض وتوهج ملوّن
+      g.save(); g.lineCap = 'round'; g.lineJoin = 'round'; g.globalAlpha = alpha; glowOn(C, 14, 0.9); g.strokeStyle = '#ffffff'; g.lineWidth = 3.6;
+      if (KIND === 'ok') stroke([[cx - RAD * 0.42, cy + RAD * 0.02], [cx - RAD * 0.12, cy + RAD * 0.34], [cx + RAD * 0.46, cy - RAD * 0.3]], p1);
+      else { var d = RAD * 0.36; stroke([[cx - d, cy - d], [cx + d, cy + d]], p1); stroke([[cx + d, cy - d], [cx - d, cy + d]], p2); }
+      g.restore();
+    }
+    function burst(col) {
+      for (var q = 0; q < 16; q++) {
+        var a = Math.random() * 6.2832, sp = 70 + Math.random() * 130;
+        sparks.push({ x: cx + Math.cos(a) * RAD, y: cy + Math.sin(a) * RAD, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.4 + Math.random() * 0.45, age: 0, r: 1 + Math.random() * 1.3, c: Math.random() < 0.6 ? col : [255, 255, 255] });
       }
     }
-    function drawSparks(dt, fade) {
-      for (var k = sparks.length - 1; k >= 0; k--) {
-        var s = sparks[k]; s.life += dt;
-        if (s.life >= s.max) { sparks.splice(k, 1); continue; }
-        s.vy += 420 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= (1 - 1.6 * dt);
-        g.shadowColor = 'rgba(' + s.c.join(',') + ',.9)'; g.shadowBlur = 8;
-        g.fillStyle = 'rgba(' + s.c.join(',') + ',' + ((1 - s.life / s.max) * fade) + ')';
-        g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.2832); g.fill();
+    function drawSparks(dt) {
+      g.save(); g.globalCompositeOperation = 'lighter';
+      for (var q = sparks.length - 1; q >= 0; q--) {
+        var s = sparks[q]; s.age += dt;
+        if (s.age >= s.life) { sparks.splice(q, 1); continue; }
+        var dr = 1 - 3 * dt; s.vx *= dr; s.vy = s.vy * dr + 60 * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+        g.fillStyle = 'rgba(' + s.c.join(',') + ',' + Math.pow(1 - s.age / s.life, 1.4) + ')'; g.beginPath(); g.arc(s.x, s.y, s.r, 0, 6.2832); g.fill();
       }
-    }
-    function ring(x, y, p, rgb, maxR) {
-      if (p <= 0 || p >= 1) return;
-      g.shadowBlur = 0; g.strokeStyle = 'rgba(' + rgb.join(',') + ',' + (0.6 * (1 - p)) + ')'; g.lineWidth = 2 * (1 - p) + 0.5;
-      g.beginPath(); g.arc(x, y, 4 + p * maxR, 0, 6.2832); g.stroke();
-    }
-
-    var WHITE = [233, 228, 252], VIOLET = [167, 139, 250], GREEN = [52, 211, 153], RED = [248, 113, 113], PINK = [253, 164, 175];
-    var t0 = performance.now() - (reduce ? 1900 : 0), last = t0, fired1 = false, fired2 = false;
-    var tEnd = KIND === 'ok' ? 2.95 : 2.6;
-    var SPEED = KIND === 'ok' ? 1.8 : 1;
-
-    if (KIND !== 'ok') {                                   // اهتزاز الحقل + بداية النط
-      try { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-6px)' },
-                         { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }], { duration: 520, easing: 'cubic-bezier(.36,.07,.19,.97)' }); } catch (e) {}
-      for (i = 0; i < M; i++) { dots[i].vx = (Math.random() - 0.5) * 360; dots[i].vy = -(140 + Math.random() * 260); dots[i].a = 1; }
+      g.restore();
     }
 
     function frame(now) {
-      var t = (now - t0) / 1000 * SPEED, dt = Math.min(0.05, (now - last) / 1000); last = now;
-      g.clearRect(0, 0, W, H);
-      g.globalCompositeOperation = 'source-over';
-      var col, d, q, px, py, lp, al, rr, fade;
+      var t = (now - t0) / 1000, dt = Math.min(0.05, (now - last) / 1000); last = now;
+      g.clearRect(0, 0, W, H); g.globalCompositeOperation = 'source-over';
+      var fade = 1 - clamp((t - 2.0) / 0.35), col, al, d;
       if (KIND === 'ok') {
-        // 0→0.5 بتتلم | 0.58→1.2 بتتشكل قفل | 1.2→1.5 القفل بيتفتح "كليك" وشرر | 1.65→2.1 بتتحول لعلامة صح
-        var gat = easeInOut(clamp(t / 0.5));
-        var op = clamp((t - 1.2) / 0.3), ang = easeOutBack(op) * 0.55, lift = -3.5 * op;
-        fade = 1 - clamp((t - 2.6) / 0.35);
-        col = t < 1.2 ? mix(WHITE, VIOLET, clamp((t - 0.3) / 0.5)) : mix(VIOLET, GREEN, clamp((t - 1.2) / 0.3));
-        if (!fired1 && t >= 1.2) { fired1 = true; glow('52,211,153'); burst(cx, bodyTop - 9, 16, [GREEN, VIOLET, WHITE], 170); }
-        if (!fired2 && t >= 1.8) { fired2 = true; burst(cx, cy, 12, [GREEN, WHITE], 130); }
-        for (i = 0; i < M; i++) {
-          d = dots[i];
-          var gx = cx + (i - M / 2) * 0.35 * (1 - gat);
-          px = lerp(d.x0, gx, gat); py = lerp(d.y0, cy, gat) + Math.sin(Math.PI * gat) * d.sw;
-          var f1 = clamp((t - 0.58 - i * 0.012) / 0.5);
-          if (f1 > 0) { var e1 = easeOutBack(f1); lp = lockPos(i, ang, lift); px = lerp(gx, lp[0], e1); py = lerp(cy, lp[1], e1); }
-          var f2 = clamp((t - 1.65 - i * 0.01) / 0.45);
-          if (f2 > 0) { var e2 = easeOutBack(f2); lp = lockPos(i, ang, lift); px = lerp(lp[0], ckTg[i][0], e2); py = lerp(lp[1], ckTg[i][1], e2); }
-          al = (i < N ? 1 : clamp((t - 0.1) / 0.3)) * fade;
-          rr = d.r * (1 + 0.25 * clamp((t - 1.7) / 0.4));
-          g.shadowColor = 'rgba(' + col.join(',') + ',.8)'; g.shadowBlur = 7 + 6 * clamp((t - 1.2) / 0.5);
-          g.fillStyle = 'rgba(' + col.join(',') + ',' + al + ')';
-          g.beginPath(); g.arc(px, py, rr, 0, 6.2832); g.fill();
+        // 0 → 0.46 النقط بتتلم | 0.44 ومضة | 0.5 → 0.9 الدايرة بتترسم | 0.8 → 1.14 علامة الصح بتترسم | نبضة + شرارات
+        var gat = easeInOut(clamp(t / 0.46));
+        if (t < 0.55) for (i = 0; i < M; i++) {
+          d = dots[i]; col = mix(WHITE, C, clamp((t - 0.15) / 0.3));
+          al = (i < N ? 1 : clamp((t - 0.05) / 0.2)) * (1 - clamp((t - 0.4) / 0.12));
+          dot(d, lerp(d.x0, cx, gat), lerp(d.y0, cy, gat) + Math.sin(Math.PI * gat) * d.sw, col, al);
         }
-        ring(cx, cy, clamp((t - 0.46) / 0.22), VIOLET, 20);
-        ring(cx, bodyTop + 6, clamp((t - 1.2) / 0.45), GREEN, 36);
-        drawSparks(dt, fade);
+        flash(clamp((t - 0.42) / 0.22));
+        var rp = easeOut(clamp((t - 0.5) / 0.4)), pop = 1 + 0.09 * Math.sin(Math.PI * clamp((t - 1.02) / 0.26));
+        if (rp > 0) { g.save(); g.translate(cx, cy); g.scale(pop, pop); g.translate(-cx, -cy); ring(rp, fade, 1); mark(easeOut(clamp((t - 0.8) / 0.34)), 0, fade); g.restore(); }
+        var rr = clamp((t - 0.92) / 0.5);
+        if (rr > 0 && rr < 1) { g.save(); g.strokeStyle = 'rgba(' + C.join(',') + ',' + (0.45 * (1 - rr)) + ')'; g.lineWidth = 1.6; g.beginPath(); g.arc(cx, cy, RAD + rr * 20, 0, 6.2832); g.stroke(); g.restore(); }
+        if (t > 0.9 && !burstDone) { burstDone = true; burst(C2); }
       } else {
-        // 0→0.75 بتتنطط وبتحمرّ | 0.75→1.05 بتتشكل قفل مقفول | 1.05→1.7 القفل بيرتج "مرفوض" | 1.7→ بتتحول X
-        fade = 1 - clamp((t - 2.15) / 0.4);
-        col = mix(WHITE, RED, clamp(t / 0.4));
-        if (!fired1 && t >= 1.05) { fired1 = true; glow('248,113,113'); burst(cx, cy + 4, 12, [RED, PINK, WHITE], 150); }
-        var shk = (t >= 1.05 && t < 1.7) ? Math.sin((t - 1.05) * 40) * 7 * (1 - (t - 1.05) / 0.65) : 0;
-        for (i = 0; i < M; i++) {
-          q = dots[i];
-          if (t < 0.75) {
-            q.vy += 1100 * dt; q.x += q.vx * dt; q.y += q.vy * dt;
+        // 0 → 0.8 بتتنطط وبتحمرّ | 0.8 → 1.1 بتتجمع | 1.04 → X بيتختم بدايرة ويترسم
+        if (t < 1.16) for (i = 0; i < M; i++) {
+          d = dots[i];
+          if (t < 0.8) {
+            d.vy += 1100 * dt; d.x += d.vx * dt; d.y += d.vy * dt;
             var lx = pad + 5, rx = W - pad - 5, ty = pad + 5, by = H - pad - 5;
-            if (q.x < lx) { q.x = lx; q.vx = Math.abs(q.vx) * 0.8; } else if (q.x > rx) { q.x = rx; q.vx = -Math.abs(q.vx) * 0.8; }
-            if (q.y > by) { q.y = by; q.vy = -Math.abs(q.vy) * 0.74; if (Math.abs(q.vy) < 70) q.vy = -(110 + Math.random() * 90); }
-            if (q.y < ty) { q.y = ty; q.vy = Math.abs(q.vy) * 0.6; }
+            if (d.x < lx) { d.x = lx; d.vx = Math.abs(d.vx) * 0.8; } else if (d.x > rx) { d.x = rx; d.vx = -Math.abs(d.vx) * 0.8; }
+            if (d.y > by) { d.y = by; d.vy = -Math.abs(d.vy) * 0.74; if (Math.abs(d.vy) < 70) d.vy = -(110 + Math.random() * 90); }
+            if (d.y < ty) { d.y = ty; d.vy = Math.abs(d.vy) * 0.6; }
           } else {
-            var inLock = t < 1.7, tgt = inLock ? lockTg[i] : xTg[i];
-            var kk = 1 - Math.exp(-dt * (inLock ? (t >= 1.05 ? 22 : 12) : 14 - Math.min(5, i * 0.25)));
-            q.x += (tgt[0] + (inLock ? shk : 0) - q.x) * kk; q.y += (tgt[1] - q.y) * kk;
+            var k2 = 1 - Math.exp(-dt * (12 + (i % 4)));
+            d.x += (cx - d.x) * k2; d.y += (cy - d.y) * k2;
           }
-          g.shadowColor = 'rgba(' + col.join(',') + ',.75)'; g.shadowBlur = 7;
-          g.fillStyle = 'rgba(' + col.join(',') + ',' + (fade * (i < N ? 1 : clamp(t / 0.15))) + ')';
-          g.beginPath(); g.arc(q.x, q.y, q.r * (1 + 0.2 * clamp((t - 1.7) / 0.3)), 0, 6.2832); g.fill();
+          col = mix(WHITE, C, clamp(t / 0.3));
+          al = (i < N ? 1 : clamp(t / 0.15)) * (1 - clamp((t - 0.98) / 0.14));
+          dot(d, d.x, d.y, col, al);
         }
-        ring(cx, cy, clamp((t - 1.05) / 0.45), RED, 34);
-        drawSparks(dt, fade);
+        flash(clamp((t - 0.98) / 0.2));
+        var sp = easeOut(clamp((t - 1.04) / 0.2));
+        if (sp > 0) { ring(1, sp * fade, 1.4 - 0.4 * sp); if (sp > 0.6) mark(easeOut(clamp((t - 1.14) / 0.16)), easeOut(clamp((t - 1.27) / 0.16)), fade); }
+        if (t > 1.1 && !burstDone) { burstDone = true; burst(C); }
       }
-      if (t < tEnd) P.requestAnimationFrame(frame); else { cv.remove(); restore(); }
+      drawSparks(dt);
+      if (t < 2.4) P.requestAnimationFrame(frame); else { cv.remove(); restore(); }
     }
     P.requestAnimationFrame(frame);
   }
   start();
 })();
 """
-
-
-_PW_LIVE_JS = r"""
-(function () {
-  try {
-    var P = window.parent, D = P.document;
-    if (P.__gcPw) return; P.__gcPw = true;
-    var reduce = P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    var svgC = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="3" fill="#000" fill-opacity=".28"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-    var svgO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="3" fill="#000" fill-opacity=".28"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></svg>';
-    var css = [
-      ':root{--gc-lk-c:url("data:image/svg+xml,' + encodeURIComponent(svgC) + '");--gc-lk-o:url("data:image/svg+xml,' + encodeURIComponent(svgO) + '")}',
-      '.gc-pw-f{position:relative}',
-      '.gc-pw-f input{padding-right:76px !important}',
-      '.gc-pw-f::after{content:"";position:absolute;left:14px;right:14px;bottom:0;height:2px;border-radius:2px;background:linear-gradient(90deg,#7C3AED,#E879F9,#34D399);transform:scaleX(var(--pw-fill,0));transform-origin:left center;opacity:0;transition:transform .3s cubic-bezier(.2,.9,.3,1.25),opacity .25s ease;box-shadow:0 0 10px rgba(217,70,239,.55);pointer-events:none}',
-      '.gc-pw-f.gc-pw-has::after{opacity:1}',
-      '.gc-pw-f::before{content:"";position:absolute;right:46px;top:50%;width:17px;height:17px;margin-top:-8.5px;background-color:#8F86A8;opacity:.75;pointer-events:none;-webkit-mask:var(--gc-lk-c) center/contain no-repeat;mask:var(--gc-lk-c) center/contain no-repeat;transition:background-color .25s ease,opacity .25s ease,filter .25s ease}',
-      '.gc-pw-f.gc-pw-on::before{background-color:#C4B5FD;opacity:1;filter:drop-shadow(0 0 6px rgba(167,139,250,.8));-webkit-mask-image:var(--gc-lk-o);mask-image:var(--gc-lk-o);animation:gcLkOpen .55s cubic-bezier(.2,1.5,.4,1)}',
-      '@keyframes gcLkOpen{0%{transform:translateY(0) rotate(0) scale(.8)}40%{transform:translateY(-3px) rotate(-12deg) scale(1.25)}100%{transform:none}}',
-      '@media (prefers-reduced-motion:reduce){.gc-pw-f::before,.gc-pw-f::after{animation:none !important;transition:none !important}}'
-    ].join('\n');
-    var st = D.createElement('style'); st.id = 'gc-pw-style'; st.textContent = css; D.head.appendChild(st);
-
-    var mc = D.createElement('canvas').getContext('2d');
-    function onAuth() { return !!D.querySelector('.auth-head'); }
-    function isPw(el) { return !!el && el.tagName === 'INPUT' && (el.type === 'password' || /password/i.test(el.getAttribute('autocomplete') || '')); }
-    function boxOf(el) { return el.closest('[data-baseweb="input"]') || el.parentElement; }
-    function where(el, n) {
-      var r = el.getBoundingClientRect(), cs = P.getComputedStyle(el);
-      mc.font = cs.fontSize + ' ' + cs.fontFamily;
-      var bw = mc.measureText('\u2022').width || 9, pl = parseFloat(cs.paddingLeft) || 12;
-      var x = r.left + pl + (n - 0.5) * bw;
-      x = Math.max(r.left + pl, Math.min(x, r.right - 90));
-      return { x: x, y: r.top + r.height / 2 };
-    }
-    function mk(style) {
-      var e = D.createElement('div');
-      e.style.cssText = 'position:fixed;pointer-events:none;z-index:999998;border-radius:50%;' + style;
-      D.body.appendChild(e); return e;
-    }
-    function go(e, kf, o) {
-      try { var a = e.animate(kf, o); a.onfinish = function () { e.remove(); }; } catch (x) { e.remove(); }
-    }
-    var COLS = ['#C4B5FD', '#E879F9', '#A78BFA', '#F0ABFC'];
-    function pop(el, n) {
-      if (reduce) return;
-      var w = where(el, n), k;
-      go(mk('left:' + (w.x - 9) + 'px;top:' + (w.y - 9) + 'px;width:18px;height:18px;background:radial-gradient(circle,rgba(232,121,249,.8),rgba(139,92,246,0) 70%);'),
-         [{ transform: 'scale(.3)', opacity: 0.95 }, { transform: 'scale(2.3)', opacity: 0 }], { duration: 460, easing: 'cubic-bezier(.2,.8,.3,1)' });
-      for (k = 0; k < 4; k++) {
-        var a = -Math.PI * (0.12 + 0.76 * Math.random()), d = 14 + Math.random() * 16, c = COLS[k % COLS.length];
-        go(mk('left:' + (w.x - 1.5) + 'px;top:' + (w.y - 1.5) + 'px;width:3px;height:3px;background:' + c + ';box-shadow:0 0 6px ' + c + ';'),
-           [{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: 'translate(' + (Math.cos(a) * d) + 'px,' + (Math.sin(a) * d) + 'px) scale(.3)', opacity: 0 }],
-           { duration: 520, easing: 'ease-out' });
-      }
-    }
-    function fall(el, n) {
-      if (reduce) return;
-      var w = where(el, n);
-      go(mk('left:' + (w.x - 3) + 'px;top:' + (w.y - 3) + 'px;width:6px;height:6px;background:#F472B6;box-shadow:0 0 8px rgba(244,114,182,.8);'),
-         [{ transform: 'translateY(0) scale(1)', opacity: 1 }, { transform: 'translateY(26px) scale(.4)', opacity: 0 }], { duration: 420, easing: 'cubic-bezier(.5,0,1,.6)' });
-    }
-    function sync(el) {
-      var b = boxOf(el), n = el.value.length;
-      b.classList.add('gc-pw-f');
-      b.style.setProperty('--pw-fill', String(Math.min(1, n / 14)));
-      b.classList.toggle('gc-pw-has', n > 0);
-      return b;
-    }
-    D.addEventListener('input', function (e) {
-      var el = e.target; if (!isPw(el) || !onAuth()) return;
-      sync(el);
-      var n = el.value.length;
-      if (e.inputType && e.inputType.indexOf('delete') === 0) fall(el, n + 1); else pop(el, n);
-    }, true);
-    D.addEventListener('focusin', function (e) {
-      var el = e.target; if (!isPw(el) || !onAuth()) return;
-      sync(el).classList.add('gc-pw-on');
-    }, true);
-    D.addEventListener('focusout', function (e) {
-      var el = e.target; if (!isPw(el)) return;
-      boxOf(el).classList.remove('gc-pw-on');
-    }, true);
-  } catch (err) {}
-})();
-"""
-
-
-def _pw_live_watch():
-    """بيركّب (مرة واحدة) أنيميشن الكتابة في حقول الباسورد: قفل بيتفتح، انفجار صغير مع كل حرف، وخط طاقة تحت الحقل."""
-    if st.session_state.get("_pw_js"):
-        return
-    st.session_state["_pw_js"] = True
-    try:
-        import streamlit.components.v1 as components
-        loader = ("(function(){try{var P=window.parent,D=P.document;var o=D.getElementById('gx-pw-script');if(o)o.remove();"
-                  "var s=D.createElement('script');s.id='gx-pw-script';s.textContent=" + json.dumps(_PW_LIVE_JS) + ";D.head.appendChild(s);}catch(e){}})();")
-        md('<style>[class*="st-key-gx_pw_holder"]{position:absolute !important;width:0 !important;height:0 !important;'
-           'overflow:hidden !important;margin:0 !important;}</style>')
-        with st.container(key="gx_pw_holder"):
-            components.html("<script>" + loader + "</script>", height=0)
-    except Exception:
-        pass
 
 
 def login_fx(kind, n):
@@ -4630,7 +4511,6 @@ def login_fx(kind, n):
 def auth_screen():
     md(_auth_css())
     _caps_lock_watch()
-    _pw_live_watch()
     left, right = st.columns([1.05, 1.0], gap="large")
 
     with left:
@@ -4710,7 +4590,7 @@ def auth_screen():
                         if status == "ok":
                             st.session_state["_auth_welcome"] = "login"
                             login_fx("ok", len(password))
-                            time.sleep(2.0)          # عشان النقط تلحق تتلم وتعمل علامة الصح قبل ما الصفحة تتبدل
+                            time.sleep(1.6)          # عشان النقط تلحق تتلم وتتحول لعلامة الصح قبل ما الصفحة تتبدل
                             st.rerun()
                         elif status == "locked":
                             st.error(lock_message(login_lock_remaining(login_key(email))))
@@ -6069,6 +5949,34 @@ def topup_bonus(amount):
     return pct, float(round(float(amount) * pct / 100))
 
 
+def topup_auto_ok(amount):
+    """الشحن الفوري شغال؟ وهل المبلغ في الحد المسموح؟ (الحد 0 = من غير حد)."""
+    if wl_get("topup_auto", 1) <= 0:
+        return False
+    cap = wl_get("topup_auto_max", 1000)
+    return cap <= 0 or float(amount) <= cap
+
+
+def _auto_approve_topup(tx_id):
+    """بيقبل الشحن فوراً من غير موافقة الأدمن، وبيبلّغ الأدمن عشان يراجع الإيصال بعدها."""
+    t = one("""SELECT w.*, s.user_id AS uid, s.name AS sname FROM wallet_tx w JOIN students s ON s.id = w.student_id
+               WHERE w.id=? AND w.kind='topup' AND w.status='Pending'""", (int(tx_id),))
+    if not t:
+        return False, ""
+    amt = float(t["amount"])
+    now = datetime.now().isoformat()
+    write("UPDATE wallet_tx SET status='Approved', note=?, decided_at=?, decided_by='auto' WHERE id=? AND status='Pending'",
+          ("Added instantly (receipt not checked yet)", now, int(tx_id)))
+    pct, bonus = topup_bonus(amt)
+    if bonus > 0:
+        wallet_credit(int(t["student_id"]), bonus, "bonus", f"Top-up bonus {pct:g}%", by="bonus")
+    _referral_reward(int(t["student_id"]))
+    log_action("Wallet top-up auto-approved", f"student {int(t['student_id'])} - {amt:,.0f} EGP")
+    for uid in _admin_ids():
+        notify(uid, f"{t['sname'] or 'A student'} topped up {amt:,.0f} EGP and it was added instantly. Check the receipt when you can.")
+    return True, f"{amt:,.0f} EGP was added to your wallet instantly" + (f" plus {bonus:,.0f} EGP bonus." if bonus > 0 else ".")
+
+
 def request_topup(student_id, amount, uploaded, reference=""):
     if wallet_frozen(student_id):
         return False, "Your wallet is frozen. Please contact the admin."
@@ -6105,9 +6013,13 @@ def request_topup(student_id, amount, uploaded, reference=""):
     name = save_receipt_file(uploaded)
     if not name:
         return False, "That image could not be read. Try a PNG or JPG file."
-    write("""INSERT INTO wallet_tx (student_id, kind, amount, status, receipt_path, created_at, receipt_hash, reference)
-             VALUES (?, 'topup', ?, 'Pending', ?, ?, ?, ?)""",
-          (int(student_id), amount, name, datetime.now().isoformat(), h, ref))
+    tx_id = write("""INSERT INTO wallet_tx (student_id, kind, amount, status, receipt_path, created_at, receipt_hash, reference)
+                     VALUES (?, 'topup', ?, 'Pending', ?, ?, ?, ?)""",
+                  (int(student_id), amount, name, datetime.now().isoformat(), h, ref))
+    if topup_auto_ok(amount):
+        ok_auto, msg_auto = _auto_approve_topup(tx_id)
+        if ok_auto:
+            return True, msg_auto
     who = one("SELECT name FROM students WHERE id=?", (int(student_id),))
     for uid in _admin_ids():
         notify(uid, f"{(who['name'] if who else 'A student')} sent a wallet top-up of {amount:,.0f} EGP.")
@@ -6520,10 +6432,16 @@ def student_wallet_screen():
                 st.error(msg)
         with right:
             section_title("How it works")
-            md("""
+            _cap = wl_get("topup_auto_max", 1000)
+            if wl_get("topup_auto", 1) > 0:
+                _step2 = ("Enter the reference number and upload the receipt. The money is added to your wallet right away"
+                          + (f" (top-ups up to EGP {_cap:,.0f}; bigger ones are checked by the admin first)." if _cap > 0 else "."))
+            else:
+                _step2 = "Enter the reference number and upload the receipt. The admin checks it and adds the money to your wallet."
+            md(f"""
             <div class="wl-steps">
             <div class="wl-step"><b>1</b><span>Send money to InstaPay or Vodafone Cash.</span></div>
-            <div class="wl-step"><b>2</b><span>Enter the reference number and upload the receipt. The admin checks it and adds the money to your wallet.</span></div>
+            <div class="wl-step"><b>2</b><span>{esc(_step2)}</span></div>
             <div class="wl-step"><b>3</b><span>Subscribe to any training with one tap. No receipt needed again.</span></div>
             </div>
             """)
@@ -10759,92 +10677,11 @@ _NAV_FILL = {   # أي عناصر في الأيقونة بنملاها بلون 
     "groups": [0, 2], "user_check": [0], "shapes": [0, 1, 2], "trophy": [2], "wrench": [0], "chart": [0], "mail": [0],
     "shield_user": [0], "calendar": [0],
 }
-def _duo(d, extra=""):
-    """شكل مليان بلون خفيف (Duotone) + الإطار فوقه."""
-    return f'<path d="{d}" fill="#000" fill-opacity="__OP__" stroke="none"/><path d="{d}"/>' + extra
-
-
-def _duo_rect(x, y, w, h, rx, extra=""):
-    a = f'x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}"'
-    return f'<rect {a} fill="#000" fill-opacity="__OP__" stroke="none"/><rect {a}/>' + extra
-
-
-def _duo_circle(cx, cy, r, extra=""):
-    a = f'cx="{cx}" cy="{cy}" r="{r}"'
-    return f'<circle {a} fill="#000" fill-opacity="__OP__" stroke="none"/><circle {a}/>' + extra
-
-
-def _dot(x, y, r=1.0):
-    return f'<circle cx="{x}" cy="{y}" r="{r}" fill="#000" stroke="none"/>'
-
-
 _NAV_CUSTOM = {
     "dashboard": ('<path d="M3.5 16.5A8.5 8.5 0 0 1 20.5 16.5Z" fill="#000" fill-opacity="__OP__" stroke="none"/>'
-                  '<path d="M3.5 16.5A8.5 8.5 0 0 1 20.5 16.5"/><path d="M7.6 12.1L6.8 11.3"/><path d="M12 10.3V9.1"/>'
-                  '<path d="M16.4 12.1L17.2 11.3"/><path d="M12 16.5l3.9-5.4"/><circle cx="12" cy="16.5" r="1.6" fill="#000"/>'
-                  '<path d="M5.5 20.5h13"/>'),
-    "heart": _duo("M12 20.5s-7.5-4.6-9-9.3C2 7.9 4 5 7 5c2 0 3.6 1.1 5 3 1.4-1.9 3-3 5-3 3 0 5 2.9 4 6.2-1.5 4.7-9 9.3-9 9.3z",
-                  '<path d="M6.2 10a2.6 2.6 0 0 1 2.2-2.6"/>'),
-    "wallet": _duo_rect(3, 6.5, 18, 13.5, 3.5, '<path d="M5.5 6.5l10.4-3.3 1.3 3.3"/><path d="M21 12.2h-4a2 2 0 0 0 0 4h4"/>' + _dot(17.3, 14.2, 0.7)),
-    "bell": _duo("M6 16.5V11a6 6 0 0 1 12 0v5.5l1.8 2.3H4.2z", '<path d="M12 3v2"/><path d="M10 21.2a2.2 2.2 0 0 0 4 0"/>'),
-    "payments": _duo_rect(2.5, 6, 19, 12, 3, '<circle cx="12" cy="12" r="2.6"/><path d="M6.3 12h.01"/><path d="M17.7 12h.01"/>'),
-    "tag": _duo("M3 3h8.2a2 2 0 0 1 1.4.6l8 8a2 2 0 0 1 0 2.8l-6.2 6.2a2 2 0 0 1-2.8 0l-8-8A2 2 0 0 1 3 11.2z",
-                '<circle cx="7.6" cy="7.6" r="1.3"/><path d="M10.8 16.2l5.4-5.4"/>'),
-    "history": ('<circle cx="12" cy="12" r="9" fill="#000" fill-opacity="__OP__" stroke="none"/>'
-                '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>'),
-    "backup": _duo("M7.5 19a4.5 4.5 0 0 1-.9-8.9 6 6 0 0 1 11.3-1.1A4.7 4.7 0 0 1 17.5 19z",
-                   '<path d="M12 16.5v-5.5"/><path d="M9.5 13.2l2.5-2.5 2.5 2.5"/>'),
-    "bot": _duo_rect(4, 8.5, 16, 11.5, 4.5, '<path d="M12 8.5V5.2"/><circle cx="12" cy="3.9" r="1.2"/><path d="M2 13v3"/><path d="M22 13v3"/>'
-                     + _dot(9, 13.6, 1.25) + _dot(15, 13.6, 1.25) + '<path d="M9.6 16.8c1.6 1 3.2 1 4.8 0"/>'),
-    "school": _duo("M12 4.5L2.5 9.2 12 13.9l9.5-4.7z",
-                   '<path d="M6.5 11.6v4.4c0 1.4 2.5 2.9 5.5 2.9s5.5-1.5 5.5-2.9v-4.4"/><path d="M21.5 9.2v6"/>' + _dot(21.5, 16.3, 0.9)),
-    "pin": _duo("M12 21.5s-7-5.8-7-11.3a7 7 0 0 1 14 0c0 5.5-7 11.3-7 11.3z", '<circle cx="12" cy="10" r="2.6"/>'),
-    "receipt": _duo("M6 3h12v18l-3-2-3 2-3-2-3 2z", '<path d="M9.5 8h5"/><path d="M9.5 11.5h5"/><path d="M9.5 15h2.5"/>'),
-    "inbox": _duo("M3 13l2.8-7.3A2 2 0 0 1 7.7 4.5h8.6a2 2 0 0 1 1.9 1.2L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
-                  '<path d="M3 13h5l1.5 2.5h5L16 13h5"/>'),
-    "account": _duo_circle(12, 12, 9, '<circle cx="12" cy="10" r="3"/><path d="M6.3 18.4a6.6 6.6 0 0 1 11.4 0"/>'),
-    "book": _duo("M12 6.5C10.5 5 8 4.5 4 4.5v13c4 0 6.5.5 8 2 1.5-1.5 4-2 8-2v-13c-4 0-6.5.5-8 2z",
-                 '<path d="M12 6.5v13"/><path d="M6.8 8.4c1.3.1 2.6.4 3.6 1"/><path d="M17.2 8.4c-1.3.1-2.6.4-3.6 1"/>'),
-    "video": _duo_rect(3, 4, 18, 16, 5, '<path d="M10.2 9v6l5-3z" fill="#000"/>'),
-    "megaphone": _duo("M3.5 10v4a1 1 0 0 0 1 1H7l7.5 4V5L7 9H4.5a1 1 0 0 0-1 1z",
-                      '<path d="M17.8 9a4.2 4.2 0 0 1 0 6"/><path d="M20.4 6.6a7.6 7.6 0 0 1 0 10.8"/><path d="M7 15l1.1 4.5h2.6l-1-3.9"/>'),
-    "medical": _duo_rect(3, 7, 18, 13, 3.5, '<path d="M9 7V5.8A1.8 1.8 0 0 1 10.8 4h2.4A1.8 1.8 0 0 1 15 5.8V7"/><path d="M12 10.8v5.4"/><path d="M9.3 13.5h5.4"/>'),
-    "groups": _duo_circle(12, 8.2, 3.2, '<path d="M6.5 20v-.8a4.7 4.7 0 0 1 4.7-4.7h1.6a4.7 4.7 0 0 1 4.7 4.7v.8"/>'
-                          '<circle cx="5" cy="9.8" r="2.1"/><path d="M1.6 17.8v-.5a3.3 3.3 0 0 1 3.3-3.3"/>'
-                          '<circle cx="19" cy="9.8" r="2.1"/><path d="M22.4 17.8v-.5a3.3 3.3 0 0 0-3.3-3.3"/>'),
-    "user_check": _duo_circle(10, 8, 4, '<path d="M2.8 20v-1a6 6 0 0 1 6-6h2.4"/><path d="M15 17.8l2.2 2.2 4.3-4.6"/>'),
-    "shapes": _duo("M12 3.5l4.6 6.5H7.4z") + _duo_rect(3.5, 14, 7, 7, 2) + _duo_circle(17.5, 17.5, 3.5),
-    "trophy": _duo("M7.5 4h9v6a4.5 4.5 0 0 1-9 0z",
-                   '<path d="M7.5 6H4.8v1.6a3 3 0 0 0 3 3"/><path d="M16.5 6h2.7v1.6a3 3 0 0 1-3 3"/><path d="M12 14.5V18"/><path d="M9.2 20.5h5.6"/><path d="M10 18h4"/>'),
-    "chart": _duo_rect(3, 3, 18, 18, 5, '<path d="M8 16.5v-3"/><path d="M12 16.5v-7.5"/><path d="M16 16.5v-5"/>'),
-    "mail": _duo_rect(3, 5, 18, 14, 3.5, '<path d="M4 8l8 5.6L20 8"/>'),
-    "shield_user": _duo("M12 3l7.5 3v5.5c0 4.6-3.2 8.2-7.5 9.5-4.3-1.3-7.5-4.9-7.5-9.5V6z",
-                        '<circle cx="12" cy="10.2" r="2.2"/><path d="M8.4 16a4 4 0 0 1 7.2 0"/>'),
-    "calendar": _duo_rect(3, 5, 18, 16, 3.5, '<path d="M3 10h18"/><path d="M8 3v4"/><path d="M16 3v4"/>'
-                          + _dot(8, 14, 0.9) + _dot(12, 14, 0.9) + _dot(16, 14, 0.9) + _dot(8, 17.4, 0.9) + _dot(12, 17.4, 0.9)),
+                  '<path d="M3.5 16.5A8.5 8.5 0 0 1 20.5 16.5"/><path d="M12 16.5l3.9-5.4"/>'
+                  '<circle cx="12" cy="16.5" r="1.6" fill="#000"/><path d="M6 20.5h12"/>'),
 }
-
-# حركة كل أيقونة لما تقف عليها: (اسم الـ keyframes، نقطة الدوران)
-_NAV_ANIM = {
-    "bell": ("icRing", "50% 14%"), "heart": ("icBeat", "50% 50%"), "bot": ("icWob", "50% 70%"), "school": ("icHop", "50% 50%"),
-    "megaphone": ("icShake", "50% 50%"), "trophy": ("icHop", "50% 50%"), "history": ("icSpinBack", "50% 50%"),
-    "backup": ("icRise", "50% 50%"), "wrench": ("icTurn", "50% 50%"), "mail": ("icWob", "50% 50%"), "dashboard": ("icWob", "50% 85%"),
-    "chart": ("icRise", "50% 50%"), "pin": ("icHop", "50% 100%"), "wallet": ("icWob", "50% 60%"), "calendar": ("icWob", "50% 20%"),
-    "tag": ("icWob", "20% 20%"), "video": ("icBeat", "50% 50%"), "book": ("icPop", "50% 50%"), "groups": ("icHop", "50% 50%"),
-}
-
-_NAV_KEYFRAMES = """
-@keyframes icPop { 0% { transform: scale(.7); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
-@keyframes icRing { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(16deg); } 35% { transform: rotate(-14deg); } 55% { transform: rotate(9deg); } 75% { transform: rotate(-5deg); } }
-@keyframes icBeat { 0%, 100% { transform: scale(1); } 25% { transform: scale(1.28); } 50% { transform: scale(1); } 70% { transform: scale(1.18); } }
-@keyframes icHop { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-4px); } 60% { transform: translateY(0); } 80% { transform: translateY(-1.5px); } }
-@keyframes icWob { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
-@keyframes icShake { 0%, 100% { transform: translateX(0); } 20% { transform: translateX(-2.5px) rotate(-6deg); } 40% { transform: translateX(2.5px) rotate(6deg); } 60% { transform: translateX(-1.5px); } 80% { transform: translateX(1.5px); } }
-@keyframes icSpinBack { from { transform: rotate(0); } to { transform: rotate(-360deg); } }
-@keyframes icTurn { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-30deg); } }
-@keyframes icRise { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-4px); } }
-@media (prefers-reduced-motion: reduce) { html body section[data-testid="stSidebar"] [data-testid="stIconMaterial"]::before { animation: none !important; } }
-"""
 
 
 def _nav_body(name, active=False):
@@ -10885,7 +10722,7 @@ def _icon_glyph_rules(sel, name, size="1.25rem", box=True, var="ic"):
 
 
 def _build_icon_css():
-    names = set(_ICON_FOR_MATERIAL.values()) | {n for _, n in _ICON_BUTTONS} | {"bot", "person"}
+    names = {n for _, n in _ICON_BUTTONS} | {"bot", "person"}      # السايدبار بيستخدم --nv-* بس
     css = ":root {" + "".join(f' --ic-{n}: url("data:image/svg+xml,{_icon_data_url(n)}");' for n in sorted(names)) + " }\n"
     # --- السايدبار: كل عنصر في القايمة بأيقونته (مفتاح الزرار nav_<slug> وبيضاف عليه __on للصفحة الحالية)
     items = list(dict.fromkeys(list(NAV_ICONS) + [i for items in MENUS.values() for i in items]))
@@ -10894,7 +10731,6 @@ def _build_icon_css():
     SB = 'html body section[data-testid="stSidebar"]'
     NAV = f'{SB} [class*="st-key-nav_"]'
     ICON = '[data-testid="stIconMaterial"]'
-    css += _NAV_KEYFRAMES
     css += (
         # من غير دايرة ولا خلفية ولا الخط الرأسي (المسار)
         f'{NAV}[class][class][class][class]::before {{ display: none !important; }}\n'
@@ -10917,15 +10753,7 @@ def _build_icon_css():
         # أيقونة الصفحة الحالية: تدرّج لوني وخط أسمك
         css += (f'{SB} [class~="st-key-nav_{slug}__on"][class][class][class][class][class][class][class] button {ICON}::before '
                 f'{{ background-color: transparent; background-image: linear-gradient(135deg, #8B5CF6, #E879F9); '
-                f'-webkit-mask-image: var(--nv-{icon}-on); mask-image: var(--nv-{icon}-on); '
-                f'animation: icPop .55s cubic-bezier(.2,1.4,.4,1) both; }}\n')
-        # توهج حوالين أيقونة الصفحة الحالية (الـ filter على الأب عشان الـ mask ما يقصّوش)
-        css += (f'{SB} [class~="st-key-nav_{slug}__on"][class][class][class][class][class][class][class] button {ICON} '
-                f'{{ filter: drop-shadow(0 0 5px rgba(217,70,239,.55)) !important; }}\n')
-        # حركة خاصة بكل أيقونة لما تقف عليها
-        kf, org = _NAV_ANIM.get(icon, ("icPop", "50% 50%"))
-        css += (f'{SB} :is([class~="st-key-nav_{slug}"], [class~="st-key-nav_{slug}__on"])[class][class][class][class][class][class][class][class][class] '
-                f'button:hover:not(:disabled) {ICON}::before {{ transform-origin: {org}; animation: {kf} .75s ease both; }}\n')
+                f'-webkit-mask-image: var(--nv-{icon}-on); mask-image: var(--nv-{icon}-on); }}\n')
     # --- باقي الأزرار
     for sel, icon in _ICON_BUTTONS:
         css += _icon_glyph_rules(f'.stApp {sel}[class][class] button', icon)
@@ -11147,7 +10975,8 @@ def topbar(user):
 # 12D. SPLASH SCREEN
 # =====================================================
 
-SPLASH_SECONDS = 7.2   # مدة السبلاش الكاملة (فصل الشعار + فصل الجملة)
+SPLASH_SECONDS = 7.2   # مدة السبلاش الكاملة (فصل الشعار + فصل الجملة) قبل التسريع
+SPLASH_SPEED = 2.0     # 2 = بتتعرض في النص (3.6 ثانية). خليها 1.0 لو عايزها بالسرعة الأصلية
 
 import random as _random
 
@@ -11288,17 +11117,16 @@ SPLASH_HTML = SPLASH_HTML.replace("__L1__", _s2_letters("Think Beyond.", 3.85))
 def show_splash():
     """سبلاش واحدة متصلة: الشعار والتحميل ثم الجملة Think Beyond. Become More. وبعدها بس التطبيق يظهر.
     بتظهر مرة في الجلسة، والضغط عليها بيقفلها."""
-    if os.environ.get("GCODE_SPLASH", "0") != "1":
-        st.session_state.splash_done = True
-        return
     if st.session_state.get("splash_done"):
         return
     st.session_state.splash_done = True
-    total = int(SPLASH_SECONDS * 1000)
+    eff = SPLASH_SECONDS / SPLASH_SPEED
+    total = int(eff * 1000)
     # التطبيق يفضل مخفي لحد ما السبلاش تخلص (حتى لو الجافاسكربت اتأخر)، وبيظهر لوحده بعدها
     md(f"""<style>
     @keyframes spReveal {{ to {{ visibility: visible; }} }}
-    [data-testid="stMain"], [data-testid="stSidebar"], section.main {{ visibility: hidden; animation: spReveal 0.01s linear {SPLASH_SECONDS + 0.4:.1f}s forwards; }}
+    [data-testid="stMain"], [data-testid="stSidebar"], section.main {{ visibility: hidden; animation: spReveal 0.01s linear {eff + 0.4:.1f}s forwards; }}
+    html.gc-sp-skip [data-testid="stMain"], html.gc-sp-skip [data-testid="stSidebar"], html.gc-sp-skip section.main {{ visibility: visible !important; animation: none !important; }}
     </style>""")
     _logo = logo_src(256)
     _img = f'<img src="{_logo}" alt="">' if _logo else ""
@@ -11310,7 +11138,8 @@ def show_splash():
             "<script>(function(){try{var P=window.parent;if(P.__gcodeSplash)return;P.__gcodeSplash=true;"
             "var D=P.document,w=D.createElement('div');w.id='gcode-splash-root';w.innerHTML=" + page + ";"
             "D.body.appendChild(w);"
-            "w.addEventListener('click',function(){try{w.remove();}catch(e){}});"
+            "try{var an=w.getAnimations({subtree:true});for(var i=0;i<an.length;i++){an[i].playbackRate=" + str(SPLASH_SPEED) + ";}}catch(e){}"
+            "w.addEventListener('click',function(){try{D.documentElement.classList.add('gc-sp-skip');w.remove();}catch(e){}});"
             "setTimeout(function(){try{w.remove();}catch(e){}}," + str(total + 600) + ");"
             "}catch(e){}})();</script>",
             height=1,
@@ -11332,14 +11161,6 @@ def show_auth_welcome(user):
     if _tm and hasattr(st, "toast"):
         st.toast(_tm, icon="\u2705")
     kind = st.session_state.pop("_auth_welcome", None)
-    if kind:
-        try:
-            import streamlit.components.v1 as components
-            components.html(
-                "<script>try{var D=window.parent.document;var c=D.getElementById('gx-login-fx');if(c)c.remove();"
-                "var s=D.getElementById('gx-login-script');if(s)s.remove();}catch(e){}</script>", height=0)
-        except Exception:
-            pass
     if not kind:
         return
     first = str((user or {}).get("name") or "").strip().split(" ")[0]
@@ -11723,9 +11544,18 @@ def admin_wallet_screen():
                                 value=float(wl_get("daily_topup_limit", 10000)), step=500.0, key="wl_daily")
         flag = l2.number_input("Flag top-ups of at least (EGP, 0 = off)", min_value=0.0, max_value=200000.0,
                                value=float(wl_get("big_topup_flag", 2000)), step=500.0, key="wl_flag")
+        spacer(6)
+        section_title("Instant top-ups")
+        a1, a2 = st.columns(2)
+        auto_on = a1.toggle("Add top-ups to the wallet instantly, without admin approval", value=bool(wl_get("topup_auto", 1)), key="wl_auto_on")
+        auto_max = a2.number_input("Instant top-up up to (EGP, 0 = any amount)", min_value=0.0, max_value=200000.0,
+                                   value=float(wl_get("topup_auto_max", 1000)), step=100.0, key="wl_auto_max")
+        st.caption("Bigger top-ups still wait for your approval. Instant top-ups are not checked by anyone first, so you get a notification for each one to check the receipt afterwards.")
         if st.button("Save limits", key="wl_save_limits", use_container_width=True):
             wl_set("daily_topup_limit", daily)
             wl_set("big_topup_flag", flag)
+            wl_set("topup_auto", 1 if auto_on else 0)
+            wl_set("topup_auto_max", auto_max)
             flash("Limits saved.")
             st.rerun()
         st.caption("Every top-up needs a unique reference number, and the same receipt image cannot be used twice.")
@@ -13710,12 +13540,20 @@ XMAS_JS = r"""
   LAYERS.forEach(function (L) { for (var i = 0; i < L.n; i++) flakes.push(spawn(L, true)); });
   D.body.appendChild(canvas);
 
-  var last = 0;
+  var last = 0, fAcc = 0, fN = 0;
   function tick(now) {
     P.__gxRaf = P.requestAnimationFrame(tick);
-    var dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+    var raw = (now - last) / 1000 || 0.016, dt = Math.min(0.05, raw); last = now;
     ctx.clearRect(0, 0, W, H);
     if (snowOff) return;
+    if (raw < 0.3) { fAcc += raw; fN++; }
+    if (fN >= 90) {                                  // الجهاز بيرسم أقل من ~30 إطار؟ خفف الثلج، ولو لسه تقيل وقفه
+      var avg = fAcc / fN; fAcc = 0; fN = 0;
+      if (avg > 0.034) {
+        if (flakes.length > 24) flakes.length = Math.floor(flakes.length * 0.5);
+        else { snowOff = true; canvas.style.display = 'none'; if (typeof btn !== 'undefined' && btn) btn.className = 'off'; }
+      }
+    }
     var wind = Math.sin(now / 7000) * 16 + Math.sin(now / 2700 + 1.3) * 8 + 4;   // رياح بتتغير بالراحة
     for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
@@ -14076,48 +13914,6 @@ def xmas_admin_panel():
             st.caption("Currently hidden for students." if not cur else "Currently hidden: it is outside the Christmas season.")
 
 
-PERF_CSS = """
-<style>
-html body *, html body *::before, html body *::after { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
-html body .stApp .block-container > [data-testid="stVerticalBlock"] > div,
-html body .stApp [class*="st-key-content_panel"] > div,
-html body .stApp [class*="st-key-side_panel"] > div,
-html body .stApp [data-testid="stColumn"],
-html body .stApp [data-testid="stVerticalBlockBorderWrapper"],
-html body .stApp [data-testid="stMetric"], html body .stApp [data-testid="stAlert"],
-html body .stApp [data-testid="stDataFrame"], html body .stApp [data-baseweb="tab-panel"],
-html body .stApp .metric-card, html body .stApp .glass-card, html body .stApp .tag,
-html body .stApp .welcome-banner, html body .stApp .dh, html body .stApp .fade-in,
-html body .stApp .section-heading::after, html body .stApp [data-testid="stImage"] img,
-html body .stApp [data-testid="stChatMessage"], html body .stApp .ai-hero,
-html body .stApp [class*="st-key-tcard_"], html body .stApp [class*="st-key-plcard_"] {
-    animation: none !important; animation-timeline: auto !important; }
-html body .stApp::before, html body .stApp::after, html body .orb,
-html body .welcome-banner::before, html body .welcome-banner::after,
-html body .ad-slot::before, html body .ad-slot::after, html body .ad-slot b,
-html body .side-logo, html body .side-logo::after, html body .side-me-av,
-html body .sc-ring, html body .nav-badge, html body .side-cont-bar i::after,
-html body .thumb-ph::before, html body .hero-panel::before, html body .hero-panel::after,
-html body .status-open, html body .status-pending, html body .stFormSubmitButton > button,
-html body .top-avatar::before, html body .xmas-bokeh, html body .auth-hero::before, html body .auth-hero::after,
-html body .ah-dots i, html body .ah-chips span, html body .login-logo { animation: none !important; }
-html body .stApp .st-key-auth_tabs::before, html body .stApp .st-key-auth_admin_box::before { animation: none !important; }
-html body .stApp [class*="st-key-side_panel"] [data-testid="stIconMaterial"]::before { animation: none !important; }
-html body .stApp [class*="st-key-tcard_"], html body .stApp [data-testid="stVerticalBlockBorderWrapper"] { box-shadow: none !important; }
-
-/* بدون علامة التحميل: الشريط المتحرك فوق، ودوّارة Running، وتعتيم العناصر وقت إعادة التشغيل */
-html body .stApp[data-test-script-state="running"] header[data-testid="stHeader"]::after,
-html body .stApp header[data-testid="stHeader"]::after { content: none !important; display: none !important; animation: none !important; }
-html body .stApp [data-testid="stDecoration"] { display: none !important; animation: none !important; }
-html body .stApp [data-testid="stStatusWidget"], html body [data-testid="stStatusWidget"],
-html body .stApp [data-testid="stAppRunningIcon"], html body .stApp [class*="StatusWidget"] { display: none !important; visibility: hidden !important; }
-html body .stApp [data-stale="true"], html body .stApp [data-stale] { opacity: 1 !important; transition: none !important; filter: none !important; }
-html body .stApp [data-testid="stAppViewContainer"], html body .stApp [data-testid="stMain"] { transition: none !important; }
-html body .stApp * { scroll-behavior: auto !important; }
-</style>
-"""
-
-
 def main():
     initialize_session()
     _daily_backup(date.today().isoformat())
@@ -14132,11 +13928,10 @@ def main():
     load_fixes_css()
     load_icon_css()
     inject_xmas()
-    _gm = os.environ.get("GCODE_GLASS", "lite").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
+    _gm = os.environ.get("GCODE_GLASS", "1").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
     md(palette_css(light=st.session_state.get("theme", "dark") == "light"))
-    md(PERF_CSS)
     if i18n:
         i18n.render_switch()   # زرار العربي / English + اتجاه RTL
 
