@@ -67,7 +67,7 @@ from datetime import datetime
 # ---------------------------------------------------------------------------
 # إعدادات
 # ---------------------------------------------------------------------------
-REQUIRED = True        # True: لازم الطالب يجاوب (وكل سؤال فيه "Not sure"). False: بيظهر زرار Skip the quiz
+REQUIRED = False       # False: الاختبار اختياري (بيظهر زرار Skip the quiz والطالب يكمّل من غير ما يجاوب). True: لازم يجاوب كل الأسئلة
 MIN_ANSWERED = 5       # أقل عدد أسئلة متجاوب عليها عشان النتيجة تتحسب
 SUITABLE_MIN = 50      # أقل نتيجة عشان التراك يتعلّم "مناسب"
 SUITABLE_GAP = 15      # لازم يكون قريب من أحسن تراك (فرق مش أكتر من كده)
@@ -1420,6 +1420,46 @@ IMAGE_TYPES = ["png", "jpg", "jpeg", "webp"]
 PDF_MAX_MB = 50   # أقصى حجم لملف PDF مرفق مع فيديو
 
 
+_CSS_PENDING = []          # بلوكات CSS ثابتة اتعرضت في الجولة دي ولسه محتاجة تتحط في الصفحة (بتتفرّغ في flush_css_injection)
+_STATIC_CSS_MIN = 2500     # أصغر حجم نعتبره CSS "ثابت" كبير (أصغر من كده بيفضل زي ما هو)
+
+
+def _static_css_info(cleaned):
+    """لو البلوك CSS ثابت وكبير بيرجّع (slot, css, hash)، غير كده None. كروت الصور (data:image/jpeg) بتفضل ديناميكية."""
+    if len(cleaned) < _STATIC_CSS_MIN or "data:image/jpeg" in cleaned:
+        return None
+    css = re.sub(r"^<style[^>]*>|</style>$", "", cleaned.strip())
+    slot = hashlib.sha1(css[:160].encode("utf-8")).hexdigest()[:12]
+    return slot, css, hashlib.sha1(css.encode("utf-8")).hexdigest()
+
+
+def flush_css_injection():
+    """بيحط الـ CSS الكبير في الصفحة مرة واحدة (iframe واحد) وبيعلّم إنه اتبعت. بعد كده السيرفر مبيبعتوش تاني،
+    فالمتصفح مبقاش بيعيد تحليل 200KB CSS مع كل ضغطة."""
+    if not _CSS_PENDING:
+        return
+    items = list(_CSS_PENDING)
+    _CSS_PENDING.clear()
+    ss = st.session_state
+    theme = ss.get("theme", "dark")
+    sent = ss.setdefault("_css_sent", {})
+    for slot, _css, h in items:
+        sent[slot] = h
+    payload = json.dumps([[slot, css] for slot, css, _h in items]).replace("</", "<\\/")
+    try:
+        import streamlit.components.v1 as components
+        components.html(
+            "<script>(function(){try{var D=window.parent.document,th=" + json.dumps(theme) + ";"
+            "D.querySelectorAll('style[data-gxs]').forEach(function(e){if(e.getAttribute('data-th')!==th)e.remove();});"
+            "var items=" + payload + ";"
+            "items.forEach(function(it){var id='gxs-'+it[0],o=D.getElementById(id);if(o)o.remove();"
+            "var el=D.createElement('style');el.id=id;el.setAttribute('data-gxs','1');el.setAttribute('data-th',th);"
+            "el.textContent=it[1];D.body.appendChild(el);});}catch(e){}})();</script>", height=0)
+    except Exception:
+        for slot, _css, _h in items:      # لو الحقن فشل نرجع للطريقة القديمة في الجولة الجاية
+            sent.pop(slot, None)
+
+
 def md(markup):
     """
     يعرض HTML بأمان داخل st.markdown.
@@ -1431,6 +1471,17 @@ def md(markup):
     )
     # بلوكات الـ CSS لوحدها (من غير محتوى مرئي) بنعلّمها عشان ما تاخدش أي مساحة في الصفحة
     if re.fullmatch(r"<style[^>]*>.*?</style>", cleaned, re.S) and cleaned.count("<style") == 1:
+        info = _static_css_info(cleaned)
+        if info:
+            ss = st.session_state
+            theme = ss.get("theme", "dark")
+            if ss.get("_css_theme") != theme:         # تغيير الثيم: كل الـ CSS بيتبعت من جديد
+                ss["_css_theme"] = theme
+                ss["_css_sent"] = {}
+            slot, _css, h = info
+            if ss.get("_css_sent", {}).get(slot) == h:
+                return                                  # موجود في المتصفح من قبل: مفيش داعي نبعته تاني
+            _CSS_PENDING.append(info)                   # أول مرة: بيتعرض عادي (من غير وميض) وكمان بيتحط في الصفحة
         cleaned = '<div class="css-only">\n' + cleaned + '\n</div>'
     st.markdown(cleaned, unsafe_allow_html=True)
 
@@ -1470,6 +1521,8 @@ def connect():
     try:
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
+        conn.execute("PRAGMA cache_size=-16000")        # 16MB cache لكل اتصال بدل 2MB الافتراضي
+        conn.execute("PRAGMA mmap_size=134217728")      # قراءة أسرع من الملف (128MB)
     except sqlite3.OperationalError:
         pass   # لو الملف مقفول أو الدسك بيرفض، الأوامر الجاية هي اللي هتبين المشكلة الحقيقية
     return conn
@@ -4332,52 +4385,138 @@ _LOCK_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 
 LOGIN_FX_JS = r"""
 (function () {
-  var P = window.parent, D = P.document, KIND = __KIND__, N = __N__;
+  var P = window.parent, D = P.document, KIND = __KIND__, LABEL = __LABEL__, COUNT = __COUNT__;
   var OK = KIND === 'ok';
   var old = D.getElementById('gx-login-fx'); if (old) old.remove();
   var reduce = P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  var tries = 0;
-  function start() {
-    var inp = D.querySelector('[data-testid="stForm"] input[type="password"]') || D.querySelector('input[type="password"]');
-    if (!inp) { if (++tries < 30) P.setTimeout(start, 40); return; }
-    run(inp);
-  }
-  function run(inp) {
-    var r = inp.getBoundingClientRect();
-    var box = inp.closest('[data-baseweb="input"]') || inp.parentElement;
-    var col = OK ? '#34D399' : '#F87171', rgb = OK ? '52,211,153' : '248,113,113', S = 32;
-    var el = D.createElement('div'); el.id = 'gx-login-fx';
-    el.style.cssText = 'position:fixed;z-index:999999;pointer-events:none;width:' + S + 'px;height:' + S + 'px;left:' +
-      Math.max(r.left, r.right - S - 84) + 'px;top:' + (r.top + (r.height - S) / 2) + 'px;transform-origin:50% 50%;';
-    var mark = OK ? '<path class="m" d="M10 16.5l4 4 8-8.5"/>' : '<path class="m" d="M11 11l10 10"/><path class="m" d="M21 11L11 21"/>';
-    el.innerHTML = '<svg viewBox="0 0 32 32" width="' + S + '" height="' + S + '" fill="none" stroke="' + col + '" stroke-linecap="round" stroke-linejoin="round">' +
-      '<circle cx="16" cy="16" r="14" fill="rgba(' + rgb + ',.14)" stroke-width="2"/><g stroke-width="2.6">' + mark + '</g></svg>';
-    D.body.appendChild(el);
-    function prep(n) { var L = n.getTotalLength ? n.getTotalLength() : 30; n.style.strokeDasharray = L; n.style.strokeDashoffset = L; return L; }
-    var circle = el.querySelector('circle'), cl = prep(circle);
-    var ms = Array.prototype.map.call(el.querySelectorAll('.m'), function (m) { return [m, prep(m)]; });
-    if (reduce) {
-      circle.style.strokeDashoffset = 0; ms.forEach(function (x) { x[0].style.strokeDashoffset = 0; });
-    } else {
-      circle.animate([{ strokeDashoffset: cl }, { strokeDashoffset: 0 }], { duration: 380, easing: 'ease-out', fill: 'forwards' });
-      ms.forEach(function (x, i) {
-        x[0].animate([{ strokeDashoffset: x[1] }, { strokeDashoffset: 0 }], { duration: 260, delay: 300 + i * 120, easing: 'ease-out', fill: 'forwards' });
+
+  // ---------- صوت النجاح: نغمات صاعدة قصيرة (Web Audio، من غير ملفات) ----------
+  function chime() {
+    try {
+      var AC = P.AudioContext || P.webkitAudioContext; if (!AC) return;
+      var ctx = P.__gxAC || (P.__gxAC = new AC());
+      if (ctx.state === 'suspended') ctx.resume();
+      var t0 = ctx.currentTime + 0.02, master = ctx.createGain();
+      master.gain.value = 0.2; master.connect(ctx.destination);
+      [[880, 0], [1108.73, 0.09], [1318.51, 0.18], [1760, 0.3]].forEach(function (n) {
+        [1, 2].forEach(function (h, j) {
+          var o = ctx.createOscillator(), g = ctx.createGain(), s = t0 + n[1];
+          o.type = j ? 'triangle' : 'sine'; o.frequency.value = n[0] * h;
+          g.gain.setValueAtTime(0.0001, s);
+          g.gain.exponentialRampToValueAtTime(j ? 0.12 : 0.5, s + 0.012);
+          g.gain.exponentialRampToValueAtTime(0.0001, s + 0.55);
+          o.connect(g); g.connect(master); o.start(s); o.stop(s + 0.6);
+        });
       });
-      el.animate([{ transform: 'scale(.5)', opacity: 0 }, { transform: 'scale(1.12)', opacity: 1, offset: 0.6 }, { transform: 'scale(1)', opacity: 1 }],
-                 { duration: 420, easing: 'cubic-bezier(.2,.9,.3,1.2)' });
-      try { box.animate([{ boxShadow: '0 0 0 0 rgba(' + rgb + ',.55)' }, { boxShadow: '0 0 0 10px rgba(' + rgb + ',0)' }], { duration: 700, easing: 'ease-out' }); } catch (e) {}
-      if (!OK) {
-        try { box.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-6px)' },
-                           { transform: 'translateX(4px)' }, { transform: 'translateX(-2px)' }, { transform: 'translateX(0)' }],
-                         { duration: 480, easing: 'cubic-bezier(.36,.07,.19,.97)' }); } catch (e) {}
-      }
-    }
-    P.setTimeout(function () {
-      try { var a = el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' }); a.onfinish = function () { el.remove(); }; }
-      catch (e) { el.remove(); }
-    }, OK ? 1300 : 1700);
+    } catch (e) {}
   }
-  start();
+
+  var card = D.querySelector('[class*="st-key-auth_tabs"]');
+  var r = card ? card.getBoundingClientRect() : { left: 0, top: 0, width: P.innerWidth, height: P.innerHeight };
+  var bg = ''; try { bg = P.getComputedStyle(D.querySelector('.stApp')).getPropertyValue('--background').trim(); } catch (e) {}
+  var light = /^#f/i.test(bg);
+  var col = OK ? '#34D399' : '#F87171', col2 = OK ? '#22D3EE' : '#FB7185', rgb = OK ? '52,211,153' : '248,113,113', S = 104;
+
+  // ---------- نقط الباسورد: موجة خضرا ثم بتتلم في نص الكارت وتتحول لعلامة الصح ----------
+  var N = Math.min(Math.max(parseInt(COUNT, 10) || 0, 0), 24), pwEl = null, T0 = 0;
+  try {
+    pwEl = card && card.querySelector('input[type="password"]');
+    if (OK && !reduce && pwEl && N > 0) T0 = 800;      // علامة الصح بتبدأ بعد ما النقط تخلّص
+  } catch (e) { T0 = 0; }
+
+  // ---------- طبقة فوق كارت الدخول، والعلامة في نص الكارت بالظبط ----------
+  var ov = D.createElement('div'); ov.id = 'gx-login-fx';
+  ov.style.cssText = 'position:fixed;z-index:999999;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;' +
+    'border-radius:24px;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;background:' +
+    (light ? 'rgba(255,255,255,.92)' : 'rgba(11,7,24,.88)') + ';';
+  var badge = D.createElement('div'); badge.style.cssText = 'position:relative;width:' + S + 'px;height:' + S + 'px;';
+  var mark = OK ? '<path class="m" d="M20 33l8 8 16-17"/>' : '<path class="m" d="M23 23l18 18"/><path class="m" d="M41 23L23 41"/>';
+  badge.innerHTML = '<svg viewBox="0 0 64 64" width="' + S + '" height="' + S + '" fill="none" stroke-linecap="round" stroke-linejoin="round" style="overflow:visible">' +
+    '<defs><linearGradient id="gxg" gradientUnits="userSpaceOnUse" x1="8" y1="8" x2="56" y2="56"><stop offset="0" stop-color="' + col + '"/><stop offset="1" stop-color="' + col2 + '"/></linearGradient></defs>' +
+    '<circle class="gl" cx="32" cy="32" r="27" fill="rgba(' + rgb + ',.14)" style="transform-box:fill-box;transform-origin:center"/>' +
+    '<circle class="rg" cx="32" cy="32" r="27" stroke="url(#gxg)" stroke-width="3" transform="rotate(-90 32 32)"/>' +
+    '<g stroke="url(#gxg)" stroke-width="4.6">' + mark + '</g></svg>';
+  var label = D.createElement('div');
+  label.textContent = LABEL;
+  label.style.cssText = 'font:600 15px Inter,Cairo,sans-serif;letter-spacing:.01em;color:' + col + ';opacity:0;';
+  ov.appendChild(badge); ov.appendChild(label); D.body.appendChild(ov);
+
+  function dotsIntro() {
+    var rr = pwEl.getBoundingClientRect(), cs = P.getComputedStyle(pwEl);
+    var padL = parseFloat(cs.paddingLeft) || 12, padR = parseFloat(cs.paddingRight) || 12;
+    var gap = Math.min(14, Math.max(6, (rr.width - padL - padR - 12) / N));
+    var cx = r.left + r.width / 2, cy = r.top + r.height / 2 - 18, y0 = rr.top + rr.height / 2;
+    var base = light ? '#334155' : '#FFFFFF', sz = 8;
+    var dl = D.createElement('div'); dl.id = 'gx-login-fx-dots';
+    dl.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:1000000;pointer-events:none;';
+    pwEl.style.setProperty('color', 'transparent', 'important');                 // نخفي النقط الأصلية عشان ماتتكررش
+    pwEl.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
+    pwEl.style.setProperty('caret-color', 'transparent', 'important');
+    for (var i = 0; i < N; i++) {
+      var x = rr.left + padL + 6 + i * gap;
+      var d = D.createElement('i');
+      d.style.cssText = 'position:fixed;left:' + (x - sz / 2) + 'px;top:' + (y0 - sz / 2) + 'px;width:' + sz + 'px;height:' + sz + 'px;border-radius:50%;background:' + base + ';will-change:transform;';
+      dl.appendChild(d);
+      d.animate([
+        { transform: 'translate(0,0) scale(1)', background: base, boxShadow: '0 0 0 rgba(' + rgb + ',0)', offset: 0 },
+        { transform: 'translate(0,-8px) scale(1.7)', background: col, boxShadow: '0 0 14px ' + col, offset: 0.32 },
+        { transform: 'translate(0,0) scale(1.25)', background: col2, boxShadow: '0 0 14px ' + col2, offset: 0.5 },
+        { transform: 'translate(' + (cx - x) + 'px,' + (cy - y0) + 'px) scale(.25)', background: col2, boxShadow: '0 0 10px ' + col2, opacity: 0, offset: 1 }
+      ], { duration: 560, delay: i * (220 / N), easing: 'cubic-bezier(.4,0,.2,1)', fill: 'both' });
+    }
+    D.body.appendChild(dl);
+    P.setTimeout(function () {
+      try { dl.remove(); pwEl.style.removeProperty('color'); pwEl.style.removeProperty('-webkit-text-fill-color'); pwEl.style.removeProperty('caret-color'); } catch (e) {}
+    }, T0 + 300);
+  }
+  function prep(n) { var L = n.getTotalLength ? n.getTotalLength() : 40; n.style.strokeDasharray = L; n.style.strokeDashoffset = L; return L; }
+  var ring = badge.querySelector('.rg'), rl = prep(ring);
+  var ms = Array.prototype.map.call(badge.querySelectorAll('.m'), function (m) { return [m, prep(m)]; });
+
+  function pulse(delay) {
+    var d = D.createElement('div');
+    d.style.cssText = 'position:absolute;inset:9%;border-radius:50%;border:2px solid ' + col + ';opacity:0;';
+    badge.appendChild(d);
+    d.animate([{ transform: 'scale(.75)', opacity: 0.6 }, { transform: 'scale(1.75)', opacity: 0 }], { duration: 760, delay: delay, easing: 'ease-out', fill: 'both' });
+  }
+  function burst(delay) {
+    var cols = ['#34D399', '#22D3EE', '#A78BFA', '#FFFFFF', '#FDE68A'];
+    for (var i = 0; i < 14; i++) {
+      var a = (i / 14) * 6.2832 + Math.random() * 0.3, dist = 62 + Math.random() * 26, sz = 4 + Math.random() * 4;
+      var p = D.createElement('i');
+      p.style.cssText = 'position:absolute;left:50%;top:50%;width:' + sz + 'px;height:' + sz + 'px;margin:' + (-sz / 2) + 'px 0 0 ' + (-sz / 2) + 'px;border-radius:50%;background:' +
+        cols[i % cols.length] + ';box-shadow:0 0 8px ' + cols[i % cols.length] + ';opacity:0;';
+      badge.appendChild(p);
+      p.animate([{ transform: 'translate(0,0) scale(1)', opacity: 1 }, { transform: 'translate(' + Math.cos(a) * dist + 'px,' + Math.sin(a) * dist + 'px) scale(.2)', opacity: 0 }],
+                { duration: 650 + Math.random() * 350, delay: delay, easing: 'cubic-bezier(.15,.8,.3,1)', fill: 'both' });
+    }
+  }
+
+  if (reduce) {
+    ring.style.strokeDashoffset = 0; ms.forEach(function (x) { x[0].style.strokeDashoffset = 0; }); label.style.opacity = 1;
+    if (OK) chime();
+  } else {
+    if (T0) { try { dotsIntro(); } catch (e) { T0 = 0; } }
+    ov.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, delay: T0 ? T0 - 300 : 0, fill: 'both' });
+    badge.animate([{ transform: 'scale(.45)', opacity: 0 }, { transform: 'scale(1.1)', opacity: 1, offset: 0.62 }, { transform: 'scale(1)', opacity: 1 }],
+                  { duration: 480, delay: T0, easing: 'cubic-bezier(.2,.9,.3,1.2)', fill: 'both' });
+    badge.querySelector('.gl').animate([{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 520, delay: 80 + T0, easing: 'ease-out', fill: 'both' });
+    ring.animate([{ strokeDashoffset: rl }, { strokeDashoffset: 0 }], { duration: 520, delay: 60 + T0, easing: 'ease-out', fill: 'forwards' });
+    ms.forEach(function (x, i) {
+      x[0].animate([{ strokeDashoffset: x[1] }, { strokeDashoffset: 0 }], { duration: 300, delay: 400 + T0 + i * 110, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+    });
+    label.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 360, delay: 620 + T0, easing: 'ease-out', fill: 'both' });
+    pulse(400 + T0); if (OK) pulse(600 + T0);
+    if (OK) { P.setTimeout(chime, 380 + T0); burst(430 + T0); }
+    else if (card) {
+      try { card.animate([{ transform: 'translateX(0)' }, { transform: 'translateX(-10px)' }, { transform: 'translateX(9px)' }, { transform: 'translateX(-6px)' },
+                          { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 480, easing: 'cubic-bezier(.36,.07,.19,.97)' }); } catch (e) {}
+    }
+  }
+  P.setTimeout(function () {
+    try { var a = ov.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, fill: 'forwards' }); a.onfinish = function () { ov.remove(); }; }
+    catch (e) { ov.remove(); }
+  }, OK ? 2300 + T0 : 1900);
 })();
 """
 
@@ -4387,6 +4526,9 @@ _PW_LIVE_JS = r"""
   try {
     var P = window.parent, D = P.document;
     if (P.__gcPw) return; P.__gcPw = true;
+    function unlock() { try { var AC = P.AudioContext || P.webkitAudioContext; if (!AC) return;
+      var c = P.__gxAC || (P.__gxAC = new AC()); if (c.state === 'suspended') c.resume(); } catch (e) {} }
+    D.addEventListener('pointerdown', unlock, true); D.addEventListener('keydown', unlock, true);
     var reduce = P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var svgC = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="3" fill="#000" fill-opacity=".28"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
     var svgO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="3" fill="#000" fill-opacity=".28"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></svg>';
@@ -4487,7 +4629,9 @@ def login_fx(kind, n):
     """أنيميشن نقط الباسورد: ok = بتتلم وتعمل علامة صح، bad = بتتنطط وتعمل علامة غلط. (بنبعت عدد الحروف بس.)"""
     try:
         import streamlit.components.v1 as components
-        js = LOGIN_FX_JS.replace("__KIND__", json.dumps(kind)).replace("__N__", str(max(1, min(int(n), 22))))
+        js = (LOGIN_FX_JS.replace("__KIND__", json.dumps(kind))
+              .replace("__LABEL__", json.dumps(_T("Signed in") if kind == "ok" else _T("Incorrect email, phone number or password")))
+              .replace("__COUNT__", str(max(0, int(n or 0)))))
         loader = ("(function(){try{var P=window.parent,D=P.document;var o=D.getElementById('gx-login-script');if(o)o.remove();"
                   "var s=D.createElement('script');s.id='gx-login-script';s.textContent=" + json.dumps(js) + ";D.head.appendChild(s);}catch(e){}})();")
         md('<style>[class*="st-key-gx_fx_holder"]{position:absolute !important;width:0 !important;height:0 !important;'
@@ -4581,7 +4725,7 @@ def auth_screen():
                         if status == "ok":
                             st.session_state["_auth_welcome"] = "login"
                             login_fx("ok", len(password))
-                            time.sleep(1.4)          # كفاية عشان علامة الصح تترسم قبل ما الصفحة تتبدل
+                            time.sleep(2.3)          # كفاية عشان موجة النقط وعلامة الصح والصوت يخلصوا قبل ما الصفحة تتبدل
                             st.rerun()
                         elif status == "locked":
                             st.error(lock_message(login_lock_remaining(login_key(email))))
@@ -4786,8 +4930,8 @@ STUDENT_STEPS = [
     ("About you", "Tell us about your studies", "Your university and level help us pick the right trainings."),
     ("Interests", "What are you interested in?", "Write your interests or tap a suggestion. We use them to recommend tracks."),
 ] + ([
-    ("Your style", "How do you like to work?", "There are no right or wrong answers. Pick what feels most like you."),
-    ("Quick skills", "A few mini challenges", "Short puzzles and one open question. Choose Not sure if you want to skip one."),
+    ("Your style", "How do you like to work?", "Optional. There are no right or wrong answers, pick what feels most like you, or skip the quiz."),
+    ("Quick skills", "A few mini challenges", "Optional. Short puzzles and one open question. Choose Not sure to skip one, or skip the whole quiz."),
 ] if pretest else []) + [
     ("Track", "Choose your track",
      "Here are all the tracks. The ones that fit your answers are marked, and the rest are still open to you."
@@ -6993,15 +7137,40 @@ def video_frame_thumb(rel):
         return None
 
 
+@st.cache_resource(show_spinner=False)
+def _img_store():
+    """كاش مشترك بين كل الجلسات (قبل كده كل طالب كان بيقرا ويشفّر نفس الصور من الأول)."""
+    return {}
+
+
+def _encode_image(path, max_side=720):
+    """صورة مصغّرة JPEG للعرض في الكروت. الصور الصغيرة بتتبعت زي ما هي."""
+    try:
+        if path.stat().st_size <= 90_000:
+            return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+        import io
+        from PIL import Image
+        with Image.open(path) as im:
+            im = im.convert("RGB")
+            im.thumbnail((max_side, max_side))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=76, optimize=True)
+        return "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+
+
 def image_data_uri(rel):
     path = media_path(rel)
     if not path or not path.is_file():
         return None
     # الصور بتتبعت جوه الصفحة (base64) بدل رابط /app/static، لأن الرابط كان بيدي 404 وبيطلع الإعلان أسود
-    cache = st.session_state.setdefault("_img_cache", {})
-    key = (rel, path.stat().st_mtime_ns)
+    cache = _img_store()
+    key = (str(rel), path.stat().st_mtime_ns)
     if key not in cache:
-        cache[key] = "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
+        if len(cache) > 300:
+            cache.clear()
+        cache[key] = _encode_image(path)
     return cache[key]
 
 
@@ -7030,7 +7199,7 @@ def show_image(rel):
         md('<div class="thumb-ph"></div>')
 
 
-def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"):
+def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover", on_click=None, args=()):
     """
     صورة كاملة هي نفسها بوتون: الضغط عليها بيرجع True من غير ما الصفحة تتحمّل من جديد.
     badge: شارة صغيرة فوق الصورة (Sponsored / Playlist)، وكلمة View بتظهر مع الماوس.
@@ -7068,7 +7237,7 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
     {badge_css}
     </style>
     """)
-    return st.button(label, key=key, use_container_width=True, help=help)
+    return st.button(label, key=key, use_container_width=True, help=help, on_click=on_click, args=args)
 
 
 def ad_button(key, item, height):
@@ -7503,13 +7672,26 @@ def delete_ad(ad_id):
 DETAIL_PAGES = ("Training", "Channel")
 
 
-def open_page(page, **state):
+def _set_page(page, **state):
+    """بتغيّر الصفحة من غير rerun: تستخدم جوه on_click عشان الصفحة القديمة متترسمش وتتمسح (شغل مضاعف)."""
     current = st.session_state.get("page")
     if page in DETAIL_PAGES and current not in DETAIL_PAGES:
         st.session_state.back_page = current
     for k, v in state.items():
         st.session_state[k] = v
     st.session_state.page = page
+
+
+def _cb_page(page):
+    _set_page(page)
+
+
+def _cb_open_training(training_id, video_id=None):
+    _set_page("Training", training_id=int(training_id), video_id=int(video_id) if video_id else None)
+
+
+def open_page(page, **state):
+    _set_page(page, **state)
     st.rerun()
 
 
@@ -7544,13 +7726,15 @@ WATER_JS = r"""
   window.__gcodeWater = true;
   var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  if (reduce || touch) return;
+  var lowEnd = !!((navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
+                  (navigator.deviceMemory && navigator.deviceMemory <= 4));
+  if (reduce || touch || lowEnd) return;                     // جهاز ضعيف: من غير تأثير المايه
   var canvas = document.createElement('canvas');
   canvas.id = 'gcode-water';
   canvas.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:999997;';
   document.body.appendChild(canvas);
   var ctx = canvas.getContext('2d');
-  var dpr = window.devicePixelRatio || 1;
+  var dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   var ripples = [], running = false, last = {x: -999, y: -999, t: 0};
   function resize() {
     canvas.width = window.innerWidth * dpr;
@@ -7560,6 +7744,7 @@ WATER_JS = r"""
   resize();
   window.addEventListener('resize', resize);
   function add(x, y, max, alpha) {
+    if (ripples.length >= 12) ripples.shift();
     ripples.push({x: x, y: y, r: 4, max: max, a: alpha});
     if (!running) { running = true; requestAnimationFrame(tick); }
   }
@@ -7655,6 +7840,25 @@ def student_profile_strength(student):
     return int(done / len(fields) * 100)
 
 
+_CARDS_PAGE = 12     # عدد الكروت اللي بتظهر في المرة (الباقي بزرار Show more) عشان الصفحة تفتح بسرعة
+
+
+def _more_cards(key):
+    st.session_state[key] = int(st.session_state.get(key, _CARDS_PAGE)) + _CARDS_PAGE
+
+
+def _paged_cards(df, key):
+    """بيرجّع الكروت اللي تتعرض دلوقتي، وبيرسم زرار Show more لو فيه كروت زيادة."""
+    shown = int(st.session_state.get(key, _CARDS_PAGE))
+    return df.iloc[:shown], (len(df) - shown if len(df) > shown else 0)
+
+
+def _more_button(key, remaining):
+    if remaining > 0:
+        st.button(f"Show more ({remaining} more)", key=f"{key}_btn", use_container_width=True,
+                  on_click=_more_cards, args=(key,))
+
+
 def student_trainings_screen():
     user = current_user()
     student = get_student(user["id"])
@@ -7682,8 +7886,10 @@ def student_trainings_screen():
                         "Nothing matches your track and interests right now. "
                         "Try the Browse All tab.")
         else:
-            for i, (_, course) in enumerate(recs.iterrows()):
+            _recs_shown, _recs_left = _paged_cards(recs, "_more_fy")
+            for i, (_, course) in enumerate(_recs_shown.iterrows()):
                 training_card(course, student, mine, "fy", featured=(i == 0))
+            _more_button("_more_fy", _recs_left)
 
     with tab_all:
         all_online = list_trainings(mode="Online")
@@ -7729,8 +7935,10 @@ def student_trainings_screen():
             elif sort == "Earliest start":
                 trainings = trainings.sort_values("_start")
             md(f'<div class="tp-count">{len(trainings)} {"training" if len(trainings) == 1 else "trainings"}</div>')
-            for _, course in trainings.iterrows():
+            _all_shown, _all_left = _paged_cards(trainings, "_more_all")
+            for _, course in _all_shown.iterrows():
                 training_card(course, student, mine, "all")
+            _more_button("_more_all", _all_left)
 
 
 def offline_status_message(status):
@@ -7845,7 +8053,8 @@ def student_requests_screen():
         empty_state("No Requests Yet", "Browse the trainings and request your first one.")
         return
 
-    for _, e in rows.iterrows():
+    _shown, _left = _paged_cards(rows, "_more_myreq")
+    for _, e in _shown.iterrows():
         with st.container(border=True):
             col1, col2 = st.columns([4, 1])
             with col1:
@@ -7862,6 +8071,7 @@ def student_requests_screen():
                              use_container_width=True):
                     cancel_enrollment(int(e["id"]), student["id"])
                     st.rerun()
+    _more_button("_more_myreq", _left)
 
 
 def edit_student_profile():
@@ -8311,8 +8521,11 @@ def doctor_requests_screen():
     if rows.empty:
         empty_state("No requests", "Requests from students will appear here.")
         return
-    for _, e in rows.iterrows():
+    _pk = f"_more_dreq_{training_id}_{status_filter}"
+    _shown, _left = _paged_cards(rows, _pk)
+    for _, e in _shown.iterrows():
         request_card(e, doctor_id=doctor["id"], prefix="dreq")
+    _more_button(_pk, _left)
 
 
 def edit_doctor_profile():
@@ -8609,8 +8822,11 @@ def admin_trainings_screen():
         rows = list_requests(status=status_filter)
         if rows.empty:
             empty_state("No requests", "Requests from students will appear here.")
-        for _, e in rows.iterrows():
+        _pk = f"_more_areq_{status_filter}"
+        _shown, _left = _paged_cards(rows, _pk)
+        for _, e in _shown.iterrows():
             request_card(e, doctor_id=None, prefix="areq")
+        _more_button(_pk, _left)
 
 
 @admin_only
@@ -8633,8 +8849,11 @@ def admin_requests_screen():
     export = rows.drop(columns=[x for x in ("receipt_path",) if x in rows.columns])
     st.download_button("Export CSV", export.to_csv(index=False).encode("utf-8-sig"),
                        "requests.csv", "text/csv")
-    for _, e in rows.iterrows():
+    _pk = f"_more_areq2_{training_id}_{status_filter}"
+    _shown, _left = _paged_cards(rows, _pk)          # أول 12 طلب بس، والباقي بزرار Show more
+    for _, e in _shown.iterrows():
         request_card(e, doctor_id=None, prefix="areq2")
+    _more_button(_pk, _left)
 
 
 # =====================================================
@@ -9032,9 +9251,8 @@ def playlist_card(course, prefix, mine=None):
     tid = int(course["id"])
     n = int(course.get("videos") or 0)
     with st.container(key=f"plcard_{prefix}_{tid}"):
-        if image_button(f"{prefix}_pl_{tid}", course["title"], course.get("cover_path"),
-                        height=170, help="Open this playlist"):
-            open_training(tid)
+        image_button(f"{prefix}_pl_{tid}", course["title"], course.get("cover_path"),
+                     height=170, help="Open this playlist", on_click=_cb_open_training, args=(tid,))
         badge = access_badge(mine.get(tid)) if mine is not None else ""
         rl = rating_label(course)
         md(f'<div class="pl-meta">{esc(provider_label(course))} • {n} video{"s" if n != 1 else ""} • '
@@ -10362,6 +10580,238 @@ html body section[data-testid="stSidebar"] .side-group[class]::after { display: 
 """
 
 
+SIDEBAR_SWITCH_CSS = """
+<style>
+/* ===== أنيميشن تبديل الصفحة في الشريط الجانبي: الصف اللي بيتفعّل بيعمل pop، الأيقونة بتلف وتنط، الاسم بينزلق، ولمعة بتعدّي ===== */
+@keyframes sbOnPop { 0% { transform: scale(.93); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
+@keyframes sbOnIcon { 0% { transform: scale(.55) rotate(-24deg); } 55% { transform: scale(1.3) rotate(10deg); } 80% { transform: scale(.95) rotate(-3deg); } 100% { transform: none; } }
+@keyframes sbOnLabel { from { transform: translateX(-10px); opacity: .25; } to { transform: none; opacity: 1; } }
+@keyframes sbOnShine { from { background-position: 160% 0; } to { background-position: -60% 0; } }
+@keyframes sbOnBadge { 0% { transform: scale(.4); } 60% { transform: scale(1.3); } 100% { transform: scale(1); } }
+html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class*="__on"][class] .nv-row { animation: sbOnPop .5s cubic-bezier(.2,.9,.3,1.25) both; }
+html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class*="__on"][class] .nv-ic { animation: sbOnIcon .65s cubic-bezier(.2,.9,.3,1.2) both; }
+html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class*="__on"][class] .nv-lb { animation: sbOnLabel .45s ease-out .05s both; }
+html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class*="__on"][class] .nv-bd { animation: sbOnBadge .5s cubic-bezier(.2,.9,.3,1.3) .1s both; }
+html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class*="__on"][class] .nv-row::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(105deg, transparent 30%, __SHINE__ 50%, transparent 70%); background-size: 250% 100%;
+    animation: sbOnShine .8s ease-out .1s both; }
+/* هوفر القايمة: الأيقونة بتميل وتكبر والاسم بيتزحزح، والعدّاد (غير الهادي) بينبض */
+@keyframes sbBdPing { 0% { box-shadow: 0 0 0 0 rgba(192,132,252,.55); } 100% { box-shadow: 0 0 0 8px rgba(192,132,252,0); } }
+html body section[data-testid="stSidebar"] .nv-ic svg { transition: transform .35s cubic-bezier(.3,1.4,.5,1); }
+html body section[data-testid="stSidebar"] .nv-lb { transition: transform .25s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-navrow_"]:has([class*="st-key-navhit_"] button:hover) .nv-ic svg { transform: scale(1.14) rotate(-7deg); }
+html body section[data-testid="stSidebar"] [class*="st-key-navrow_"]:has([class*="st-key-navhit_"] button:hover) .nv-lb { transform: translateX(3px); }
+html body section[data-testid="stSidebar"] .nv-bd:not(.soft) { animation: sbBdPing 2.4s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+    html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] .nv-row, html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] .nv-ic,
+    html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] .nv-lb, html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] .nv-bd,
+    html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] .nv-row::after { animation: none !important; }
+}
+</style>
+"""
+
+
+def _sidebar_switch_css(light):
+    return SIDEBAR_SWITCH_CSS.replace("__SHINE__", "rgba(124,58,237,0.16)" if light else "rgba(255,255,255,0.28)")
+
+
+_NAV_GLIDE_JS = r"""
+(function () {
+  try {
+    var P = window.parent, D = P.document;
+    if (P.__gxNavGlide) return; P.__gxNavGlide = true;
+    if (P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var lastLabel = null, lastRect = null, raf = 0;
+    function current() {
+      var on = D.querySelector('section[data-testid="stSidebar"] [class*="st-key-navrow_"][class*="__on"] .nv-row');
+      if (!on) return null;
+      var lb = on.querySelector('.nv-lb');
+      return { label: lb ? lb.textContent : '', rect: on.getBoundingClientRect() };
+    }
+    function glide(from, to) {            // كبسولة منوّرة بتنزلق من الصف القديم للجديد وبتتمطّط في النص
+      var g = D.createElement('div');
+      g.style.cssText = 'position:fixed;z-index:1000;pointer-events:none;border-radius:999px;will-change:transform,opacity;' +
+        'left:' + to.left + 'px;top:' + to.top + 'px;width:' + to.width + 'px;height:' + to.height + 'px;' +
+        'background:linear-gradient(110deg,rgba(139,92,246,.42),rgba(217,70,239,.28));box-shadow:0 0 22px rgba(167,139,250,.5);';
+      D.body.appendChild(g);
+      var dy = from.top - to.top, k = 1 + Math.min(Math.abs(dy) / 110, 1.4);
+      var a = g.animate([
+        { transform: 'translateY(' + dy + 'px) scale(1,1)', opacity: 0.95 },
+        { transform: 'translateY(' + (dy / 2) + 'px) scale(1.04,' + k + ')', opacity: 0.85, offset: 0.5 },
+        { transform: 'translateY(0) scale(1,1)', opacity: 0 }
+      ], { duration: 480, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'forwards' });
+      a.onfinish = function () { try { g.remove(); } catch (e) {} };
+      P.setTimeout(function () { try { g.remove(); } catch (e) {} }, 1000);
+    }
+    function intro() {                     // أول ظهور للشريط: العناصر بتدخل واحد ورا التاني (مرة واحدة بس)
+      if (P.__gxIntro) return;
+      var els = D.querySelectorAll('section[data-testid="stSidebar"] .side-brand, section[data-testid="stSidebar"] .nv-row:not(.dk-row), section[data-testid="stSidebar"] .side-group, section[data-testid="stSidebar"] .side-card');
+      if (!els.length) return;
+      P.__gxIntro = true;
+      for (var i = 0; i < els.length && i < 40; i++) {
+        els[i].animate([{ opacity: 0, transform: 'translateX(-16px)' }],
+          { duration: 520, delay: 60 + i * 34, easing: 'cubic-bezier(.2,.9,.3,1.05)', fill: 'backwards' });
+      }
+    }
+    function check() {
+      raf = 0;
+      if (!D.querySelector('section[data-testid="stSidebar"] .nv-row')) { P.__gxIntro = false; lastLabel = null; return; }
+      intro();
+      var c = current(); if (!c) return;
+      if (lastLabel !== null && c.label !== lastLabel && lastRect && Math.abs(lastRect.top - c.rect.top) > 1) glide(lastRect, c.rect);
+      lastLabel = c.label; lastRect = c.rect;
+    }
+    new P.MutationObserver(function (recs) {   // بنتابع تغييرات السايدبار بس، وبحد أقصى مرة كل فريم
+      if (raf) return;
+      for (var i = 0; i < recs.length && i < 60; i++) {
+        var t = recs[i].target;
+        if (t && t.nodeType === 1 && t.closest && t.closest('section[data-testid="stSidebar"]')) { raf = P.requestAnimationFrame(check); return; }
+      }
+    }).observe(D.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    check();
+  } catch (e) {}
+})();
+"""
+
+
+def _nav_glide_watch():
+    """بيركّب (مرة واحدة) كبسولة بتنزلق بين صفوف السايدبار لما الصفحة تتبدل."""
+    if st.session_state.get("_nav_js"):
+        return
+    st.session_state["_nav_js"] = True
+    try:
+        import streamlit.components.v1 as components
+        loader = ("(function(){try{var P=window.parent,D=P.document;var o=D.getElementById('gx-nav-script');if(o)o.remove();"
+                  "var s=D.createElement('script');s.id='gx-nav-script';s.textContent=" + json.dumps(_NAV_GLIDE_JS) + ";D.head.appendChild(s);}catch(e){}})();")
+        md('<style>[class*="st-key-gx_nav_holder"]{position:absolute !important;width:0 !important;height:0 !important;'
+           'overflow:hidden !important;margin:0 !important;}</style>')
+        with st.container(key="gx_nav_holder"):
+            components.html("<script>" + loader + "</script>", height=0)
+    except Exception:
+        pass
+
+
+_WALLET_ICON = ("url(\"data:image/svg+xml," + urllib.parse.quote(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M3 7a2 2 0 0 1 2-2h13v4'/><path d='M3 7v11a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1H5a2 2 0 0 1-2-2z'/>"
+    "<circle cx='17' cy='14' r='1' fill='black'/></svg>") + "\")")
+_CHEV_ICON = ("url(\"data:image/svg+xml," + urllib.parse.quote(
+    "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>"
+    "<path d='M8 9l4-4 4 4'/><path d='M16 15l-4 4-4-4'/></svg>") + "\")")
+
+# أيقونات خط رفيع (1.5) بنفس ستايل أيقونات القايمة
+_DOCK_ICONS = {
+    "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    "logout": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 7.5L20.5 12 16 16.5"/><path d="M20.5 12H9"/>',
+    "collapse": '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="M15.5 9.5L13 12l2.5 2.5"/>',
+    "expand": '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/><path d="M13 9.5l2.5 2.5-2.5 2.5"/>',
+}
+
+
+def _dock_row_html(icon, label, extra=""):
+    svg = ('<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" '
+           'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + _DOCK_ICONS[icon] + '</svg>')
+    return f'<div class="nv-row dk-row"><span class="nv-ic">{svg}</span><span class="nv-lb">{esc(label)}</span>{extra}</div>'
+
+
+SIDEBAR_BOTTOM_CSS = """
+<style>
+/* ===== الأسفل على ستايل الصورة: صف Night mode بزرار سويتش، وصف Collapse / Log out بأيقونات خط رفيع، وتحتهم خط فاصل وحساب بسيط ===== */
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"][class][class] { padding: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; gap: 2px !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"][class] { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 2px !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"][class] { grid-template-columns: 1fr !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stColumn"] + [data-testid="stColumn"]::before { display: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_"] { position: relative; gap: 0 !important; margin: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_"] > div { animation: none !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_"] [data-testid="stMarkdown"],
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_"] [data-testid="stMarkdownContainer"] { margin: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockhit_"] { position: absolute !important; inset: 0 !important; z-index: 6; margin: 0 !important; width: 100% !important; height: 100% !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockhit_"] button { width: 100% !important; height: 100% !important; min-height: 0 !important; padding: 0 !important;
+    opacity: 0 !important; cursor: pointer; outline: none !important; box-shadow: none !important; }
+html body section[data-testid="stSidebar"] .nv-row.dk-row { height: 40px; padding: 0 12px; gap: 12px; font-size: 14px; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_collapse"] .nv-row, html body section[data-testid="stSidebar"] [class*="st-key-dockrow_logout"] .nv-row { padding: 0 10px; gap: 9px; font-size: 13.5px; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .nv-row.dk-row { justify-content: center; padding: 0 !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_"]:has([class*="st-key-dockhit_"] button:hover) .nv-row { background: var(--sb-hover); color: var(--sb-strong); }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_logout"]:has([class*="st-key-dockhit_"] button:hover) .nv-row { background: rgba(248,113,113,.12); color: #F87171; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_"] .nv-ic svg { transition: transform .4s cubic-bezier(.3,1.4,.5,1); }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_theme"]:has(button:hover) .nv-ic svg { transform: rotate(90deg) scale(1.1); }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_collapse"]:has(button:hover) .nv-ic svg { transform: translateX(-2px); }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_logout"]:has(button:hover) .nv-ic svg { transform: translateX(3px); }
+
+/* زرار السويتش (Night mode) */
+html body section[data-testid="stSidebar"] .dk-sw { flex: none; position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--sb-track);
+    box-shadow: inset 0 0 0 1px var(--sb-pill-line); transition: background .25s ease; }
+html body section[data-testid="stSidebar"] .dk-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF;
+    box-shadow: 0 2px 5px rgba(0,0,0,.35); transition: transform .3s cubic-bezier(.3,1.4,.5,1); }
+html body section[data-testid="stSidebar"] .dk-sw.on { background: linear-gradient(135deg, #8B5CF6, #C084FC); box-shadow: none; }
+html body section[data-testid="stSidebar"] .dk-sw.on::after { transform: translateX(16px); }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .dk-sw { display: none; }
+
+/* ===== الحساب: خط فاصل فوق، المحفظة صف عادي برصيد في كبسولة، وتحتها صف الأفاتار (دايرة + نقطة أونلاين + الاسم والدور + سهمين) ===== */
+html body section[data-testid="stSidebar"] .acct[class] { margin: 8px 0 0 !important; padding: 10px 0 0 !important; border-radius: 0 !important; overflow: visible !important;
+    background: none !important; border: 0 !important; border-top: 1px solid var(--sb-line) !important; box-shadow: none !important; }
+html body section[data-testid="stSidebar"] .acct .acct-row[class] { min-height: 0 !important; }
+html body section[data-testid="stSidebar"] .acct-wallet[class] { height: 40px; margin-bottom: 4px; padding: 0 12px !important; border: 0 !important; border-radius: 999px; gap: 12px; }
+html body section[data-testid="stSidebar"] .acct-wallet > div { display: contents; }
+html body section[data-testid="stSidebar"] .acct .sw-k[class] { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; margin: 0;
+    font: 500 14px/1 'Inter', 'Cairo', sans-serif !important; letter-spacing: 0; text-transform: none; color: var(--sb-ink) !important; }
+html body section[data-testid="stSidebar"] .acct .sw-k[class]::before { content: ""; width: 20px; height: 20px; flex: none; background: currentColor;
+    -webkit-mask: __WALLET__ center / contain no-repeat; mask: __WALLET__ center / contain no-repeat; }
+html body section[data-testid="stSidebar"] .acct .sw-bal[class] { flex: none; display: inline-block; margin: 0; padding: 5px 9px; border-radius: 999px; transform: none !important;
+    font: 600 11.5px/1 'Inter', sans-serif !important; color: var(--sb-ink) !important; -webkit-text-fill-color: currentColor; background: __SOFT__; box-shadow: inset 0 0 0 1px var(--sb-pill-line); }
+html body section[data-testid="stSidebar"] .acct .sw-go[class] { display: none !important; }
+html body section[data-testid="stSidebar"] .acct-me[class] { position: relative; display: flex; align-items: center; gap: 11px; padding: 6px 8px !important; border-radius: 14px; }
+html body section[data-testid="stSidebar"] .acct-me[class]::after { content: ""; margin-left: auto; flex: none; width: 16px; height: 16px; background: var(--sb-ink); opacity: .8;
+    -webkit-mask: __CHEV__ center / contain no-repeat; mask: __CHEV__ center / contain no-repeat; }
+html body section[data-testid="stSidebar"] .side-me-av[class][class] { position: relative; width: 38px !important; height: 38px !important; border-radius: 50% !important; animation: none !important;
+    background: var(--sb-cardcore) !important; border: 1.5px solid var(--sb-dotline) !important; color: var(--sb-strong) !important; font: 700 15px 'Inter', sans-serif !important; box-shadow: none !important; }
+html body section[data-testid="stSidebar"] .side-me-av[class][class]::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%;
+    background: #34D399; border: 2px solid var(--sb-cardcore); }
+html body section[data-testid="stSidebar"] .acct .side-me-text[class] { gap: 3px; align-items: flex-start; min-width: 0; }
+html body section[data-testid="stSidebar"] .acct .side-me-text[class] b { font: 700 13.5px/1.1 'Inter', 'Cairo', sans-serif !important; color: var(--sb-strong) !important; }
+html body section[data-testid="stSidebar"] .acct .side-me-text[class] span { display: block; padding: 0; border-radius: 0; background: none; letter-spacing: 0; text-transform: none;
+    font: 500 12px/1.1 'Inter', sans-serif !important; color: var(--sb-ink) !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct__w"] [class*="st-key-side_wallet_btn"] { top: 0 !important; bottom: auto !important; height: 50% !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct__w"] [class*="st-key-me_open"] { top: 50% !important; bottom: auto !important; height: 50% !important; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .acct-me[class]::after { display: none; }
+html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .acct-me[class] { justify-content: center; padding: 6px 0 !important; }
+/* ===== مش ثابت فوق أي حاجة: بيتحط في آخر الشريط، ولما تنزل بيطلع بحركة (fade + رفعة) ===== */
+html body section[data-testid="stSidebar"] [class*="st-key-side_panel"] > div:has(> [class*="st-key-side_bottom"]) { position: static !important; bottom: auto !important; z-index: auto !important; margin-top: auto !important; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"][class] { position: static !important; z-index: auto !important; margin-top: 12px !important; padding: 10px 2px 16px !important;
+    background: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; border-radius: 0 !important; }
+@keyframes sbBottomIn { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+@supports (animation-timeline: view()) {
+    html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"][class] { animation: sbBottomIn linear both; animation-timeline: view(); animation-range: entry 0% entry 75%; }
+}
+
+/* ===== تفاصيل إضافية: السويتش بيتمطّط وقت الضغط، السهم والكبسولة والأفاتار بيتجاوبوا مع الهوفر، ونقطة الأونلاين بتنبض ===== */
+@keyframes sbPing { 0% { transform: scale(1); opacity: .55; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_theme"]:has(button:active) .dk-sw::after { width: 21px; }
+html body section[data-testid="stSidebar"] [class*="st-key-dockrow_theme"]:has(button:active) .dk-sw.on::after { transform: translateX(11px); }
+html body section[data-testid="stSidebar"] .dk-sw::after { transition: transform .3s cubic-bezier(.3,1.4,.5,1), width .15s ease; }
+html body section[data-testid="stSidebar"] .acct-me[class]::after { transition: transform .3s cubic-bezier(.3,1.4,.5,1), opacity .2s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-me_open"] button:hover) .acct-me::after { transform: scale(1.18); opacity: 1; }
+html body section[data-testid="stSidebar"] .side-me-av[class][class] { transition: border-color .2s ease, transform .3s cubic-bezier(.3,1.4,.5,1); }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-me_open"] button:hover) .side-me-av { border-color: #A78BFA !important; transform: scale(1.06); }
+html body section[data-testid="stSidebar"] .acct .sw-bal[class] { transition: box-shadow .25s ease, color .25s ease; }
+html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-side_wallet_btn"] button:hover) .sw-bal { color: var(--sb-strong) !important; box-shadow: inset 0 0 0 1px rgba(167,139,250,.75), 0 0 14px rgba(167,139,250,.45); }
+html body section[data-testid="stSidebar"] .side-me-av[class][class]::before { content: ""; position: absolute; right: -1px; bottom: -1px; width: 11px; height: 11px; border-radius: 50%; background: #34D399; animation: sbPing 2.6s ease-out infinite; }
+@media (prefers-reduced-motion: reduce) {
+    html body section[data-testid="stSidebar"] .side-me-av::before, html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"] { animation: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+    html body section[data-testid="stSidebar"] .dk-sw, html body section[data-testid="stSidebar"] .dk-sw::after, html body section[data-testid="stSidebar"] [class*="st-key-dockrow_"] .nv-ic svg { transition: none !important; }
+}
+</style>
+"""
+
+
+def _sidebar_bottom_css(light):
+    soft = "rgba(15,23,42,0.05)" if light else "rgba(255,255,255,0.07)"
+    return SIDEBAR_BOTTOM_CSS.replace("__WALLET__", _WALLET_ICON).replace("__CHEV__", _CHEV_ICON).replace("__SOFT__", soft)
+
+
 def _sidebar_pill_css(light):
     vals = ({"__ON__": "rgba(124,58,237,0.10)", "__EDGE__": "rgba(109,40,217,0.38)", "__HOVER__": "rgba(15,23,42,0.05)", "__SOFT__": "rgba(15,23,42,0.05)"}
             if light else
@@ -10407,6 +10857,8 @@ def app_nav(user):
     md(SIDEBAR_POLISH_CSS)
     md(EXTRA_MOTION_CSS)
     md(_sidebar_pill_css(_light))
+    md(_sidebar_switch_css(_light))
+    md(_sidebar_bottom_css(_light))
     mini = st.session_state.get("nav_mini", False)
     pending = 0
     pay_waiting = 0
@@ -10446,18 +10898,16 @@ def app_nav(user):
                     show_n = badge_n or soft_n
                     with st.container(key=f"navrow_{side_slug(item)}{'__on' if item == page else ''}"):
                         md(_nav_row_html(item, show_n, soft=not badge_n))
-                        if st.button(item, key=f"navhit_{side_slug(item)}", use_container_width=True,
-                                     help=(f"{item} ({show_n})" if show_n else item) if (mini or show_n) else None):
-                            st.session_state.page = item
-                            st.rerun()
+                        st.button(item, key=f"navhit_{side_slug(item)}", use_container_width=True,
+                                  help=(f"{item} ({show_n})" if show_n else item) if (mini or show_n) else None,
+                                  on_click=_cb_page, args=(item,))
             if role == "student" and not mini and _cont:
                 _it = _cont[0]
                 md('<div class="side-cont-h">Continue watching</div>')
                 with st.container(key="cont_side"):
-                    if st.button(str(_it["playlist"] or _it["title"]), key="cont_side_btn",
-                                 icon=":material/play_arrow:", help=f'Next: {_it["title"]}',
-                                 use_container_width=True):
-                        open_training(_it["cid"], _it["vid"])
+                    st.button(str(_it["playlist"] or _it["title"]), key="cont_side_btn",
+                              icon=":material/play_arrow:", help=f'Next: {_it["title"]}',
+                              use_container_width=True, on_click=_cb_open_training, args=(_it["cid"], _it["vid"]))
                     _pc = int(_it["done"] / _it["total"] * 100) if _it["total"] else 0
                     md(f'<div class="side-cont-meta"><div class="side-cont-bar"><i style="width:{_pc}%"></i></div>'
                        f'<span>{int(_it["done"])} of {int(_it["total"])} lessons</span></div>')
@@ -10474,30 +10924,34 @@ def app_nav(user):
             _has_wallet = role == "student" and not mini and bool(my_student_id())
             light = st.session_state.get("theme", "dark") == "light"
             with st.container(key="side_bottom"):
+                with st.container(key="side_dock"):
+                    with st.container(key="dockrow_theme"):
+                        md(_dock_row_html("sun", "Night mode", f'<span class="dk-sw{"" if light else " on"}"></span>'))
+                        st.button("Night mode", key="dockhit_theme", use_container_width=True, on_click=toggle_theme,
+                                  help="Switch to dark mode" if light else "Switch to light mode")
+                    d1, d2 = st.columns(2, gap="small")
+                    with d1:
+                        with st.container(key="dockrow_collapse"):
+                            md(_dock_row_html("expand" if mini else "collapse", "Expand" if mini else "Collapse"))
+                            st.button("Menu size", key="dockhit_collapse", use_container_width=True, on_click=toggle_nav,
+                                      help="Expand the menu" if mini else "Collapse the menu")
+                    with d2:
+                        with st.container(key="dockrow_logout"):
+                            md(_dock_row_html("logout", "Log out"))
+                            if st.button("Logout", key="dockhit_logout", use_container_width=True, help="Log out"):
+                                logout()
                 with st.container(key="side_acct" + ("__w" if _has_wallet else "")):
                     _wallet_row = (f"""<div class="acct-row acct-wallet"><div><span class="sw-k">Wallet</span><span class="sw-bal">EGP {wallet_n:,}</span></div>"""
                                    f"""<span class="sw-go">Add funds</span></div>""") if _has_wallet else ""
-                    md(f"""<div class="acct"><div class="acct-row acct-me"><div class="side-me-av">{esc((_nm[:1] or "G").upper())}</div>"""
-                       f"""<div class="side-me-text"><b>{esc(_nm or "Guest")}</b><span>{esc(_role_label)}</span></div></div>{_wallet_row}</div>""")
-                    if "My Profile" in menu and st.button("Open my profile", key="me_open", help="Open my profile"):
-                        st.session_state.page = "My Profile"
-                        st.rerun()
-                    if _has_wallet and st.button("Open wallet", key="side_wallet_btn", help="Open your wallet"):
-                        st.session_state.page = "Wallet"
-                        st.rerun()
-                with st.container(key="side_dock"):
-                    t1, t2, t3 = st.columns(3, gap="small")
-                    t1.button("Menu size", key="tool_collapse",
-                              icon=":material/left_panel_open:" if mini else ":material/left_panel_close:",
-                              on_click=toggle_nav, help="Expand the menu" if mini else "Collapse the menu",
-                              use_container_width=True)
-                    t2.button("Theme", key="tool_theme",
-                              icon=":material/dark_mode:" if light else ":material/light_mode:",
-                              on_click=toggle_theme, help="Switch to dark mode" if light else "Switch to light mode",
-                              use_container_width=True)
-                    if t3.button("Logout", key="tool_logout", icon=":material/logout:",
-                                 help="Log out", use_container_width=True):
-                        logout()
+                    md(f"""<div class="acct">{_wallet_row}<div class="acct-row acct-me"><div class="side-me-av">{esc((_nm[:1] or "G").upper())}</div>"""
+                       f"""<div class="side-me-text"><b>{esc(_nm or "Guest")}</b><span>{esc(_role_label)}</span></div></div></div>""")
+                    if "My Profile" in menu:
+                        st.button("Open my profile", key="me_open", help="Open my profile",
+                                  on_click=_cb_page, args=("My Profile",))
+                    if _has_wallet:
+                        st.button("Open wallet", key="side_wallet_btn", help="Open your wallet",
+                                  on_click=_cb_page, args=("Wallet",))
+    _nav_glide_watch()
 
 
 def section_of(role, page):
@@ -11387,7 +11841,8 @@ def notifications_screen():
                     if st.button("Review", key=f"notif_wl_{nid}", use_container_width=True):
                         write("UPDATE notifications SET is_read=1 WHERE user_id=?", (user["id"],))
                         open_page("Wallet")
-    write("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0", (user["id"],))
+    if one("SELECT 1 FROM notifications WHERE user_id=? AND is_read=0 LIMIT 1", (user["id"],)):
+        write("UPDATE notifications SET is_read=1 WHERE user_id=? AND is_read=0", (user["id"],))
 
 
 @admin_only
@@ -11400,7 +11855,9 @@ def admin_payments_screen():
     if rows.empty:
         empty_state("No receipts", "Receipts uploaded by students will appear here.")
         return
-    for _, e in rows.iterrows():
+    _pk = f"_more_pay_{status_f}"
+    _shown, _left = _paged_cards(rows, _pk)           # الإيصالات صور تقيلة: 12 بس في المرة
+    for _, e in _shown.iterrows():
         eid = int(e["id"])
         with st.container(border=True):
             c1, c2 = st.columns([1.3, 1])
@@ -11433,6 +11890,7 @@ def admin_payments_screen():
                             st.rerun()
                         else:
                             st.error(msg)
+    _more_button(_pk, _left)
 
 
 REJECT_REASONS = ["The receipt is not clear", "The amount does not match the transfer",
@@ -13537,7 +13995,10 @@ XMAS_JS = r"""
   var reduce = P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var small = P.innerWidth < 700;
   var snowOff = false;
-  try { snowOff = P.localStorage.getItem('gx_snow_off') === '1'; } catch (e) {}
+  var lowEnd = !!((P.navigator.hardwareConcurrency && P.navigator.hardwareConcurrency <= 4) ||
+                  (P.navigator.deviceMemory && P.navigator.deviceMemory <= 4));
+  snowOff = lowEnd;                                          // جهاز ضعيف: الثلج مقفول افتراضياً (الطالب يقدر يفتحه من الزرار)
+  try { var _sp = P.localStorage.getItem('gx_snow_off'); if (_sp !== null) snowOff = (_sp === '1'); } catch (e) {}
 
   // ---------- ستايل ----------
   var st = D.createElement('style'); st.id = 'gx-style';
@@ -13547,16 +14008,14 @@ XMAS_JS = r"""
     '.gx-bulb{position:absolute;width:7px;height:11px;margin-left:-3.5px;transform-origin:50% 0;transform:rotate(var(--r));' +
     'border-radius:50% 50% 55% 55% / 38% 38% 62% 62%;' +
     'background:radial-gradient(ellipse at 38% 26%,rgba(255,255,255,.95) 0,rgba(255,255,255,.0) 28%),radial-gradient(ellipse at 50% 55%,var(--c) 0,var(--c) 55%,rgba(60,35,10,.55) 125%);' +
-    'box-shadow:0 0 5px 1px var(--g1),0 0 15px 5px var(--g2);animation:gxFl var(--d) ease-in-out var(--dl) infinite;}' +
+    'box-shadow:0 0 6px 2px var(--g1);animation:gxFl var(--d) ease-in-out var(--dl) infinite;}' +
     '.gx-bulb::before{content:"";position:absolute;left:1.5px;top:-3px;width:4px;height:4px;background:#241f2b;border-radius:1px;}' +
     '@keyframes gxFl{0%,100%{opacity:1}22%{opacity:.88}41%{opacity:1}63%{opacity:.8}82%{opacity:.96}}' +
     '#gx-snow{position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:999996;}' +
-    '#gx-toggle,#gx-tint-btn{position:fixed;left:14px;bottom:14px;z-index:999998;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);' +
+    '#gx-toggle{position:fixed;left:14px;bottom:14px;z-index:999998;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);' +
     'background:rgba(24,18,40,0.72);color:#EADFFF;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;' +
     'backdrop-filter:blur(8px);box-shadow:0 6px 18px rgba(0,0,0,0.35);transition:opacity .25s ease;}' +
-    '#gx-toggle.off,#gx-tint-btn.off{opacity:0.5;}#gx-toggle:hover,#gx-tint-btn:hover{opacity:1;}#gx-tint-btn{left:58px;}' +
-    '#gx-tint{position:fixed;left:0;top:0;right:0;bottom:0;pointer-events:none;z-index:999990;mix-blend-mode:screen;' +
-    'background:radial-gradient(ellipse at 50% -10%,rgba(150,195,255,.16),rgba(150,195,255,0) 60%),linear-gradient(180deg,rgba(120,170,255,.07),rgba(170,205,255,.03));}' +
+    '#gx-toggle.off{opacity:0.5;}#gx-toggle:hover{opacity:1;}' +
     '#gx-baubles{position:fixed;left:0;top:0;width:0;height:0;pointer-events:none;z-index:999995;}' +
     '.gx-bauble{position:absolute;width:0;height:0;transform-origin:50% 0;animation:gxSway var(--d) ease-in-out var(--dl) infinite alternate;}' +
     '.gx-bauble::before{content:"";position:absolute;left:-0.5px;top:0;width:1px;height:var(--l);background:linear-gradient(#cdb878,#8f7a3e);}' +
@@ -13568,7 +14027,7 @@ XMAS_JS = r"""
     '.gx-bauble i::after{content:"";position:absolute;left:0;top:0;right:0;bottom:0;border-radius:50%;' +
     'background:radial-gradient(ellipse at 68% 82%,rgba(255,255,255,.2) 0,rgba(255,255,255,0) 42%);}' +
     '@keyframes gxSway{from{transform:rotate(-3.2deg)}to{transform:rotate(3.2deg)}}' +
-    '@media (prefers-reduced-motion: reduce){.gx-bulb,.gx-bauble{animation:none;}}';
+    '@media (prefers-reduced-motion: reduce),(max-width:700px){.gx-bulb,.gx-bauble{animation:none;}}';
   D.head.appendChild(st);
 
   // ---------- أضواء دافية على سلك ----------
@@ -13611,7 +14070,7 @@ XMAS_JS = r"""
 
   // ---------- ثلج واقعي ----------
   var canvas = D.createElement('canvas'); canvas.id = 'gx-snow';
-  var ctx = canvas.getContext('2d'), dpr = Math.min(P.devicePixelRatio || 1, 2);
+  var ctx = canvas.getContext('2d'), dpr = Math.min(P.devicePixelRatio || 1, 1.5);
   var sprites = {};
   function sprite(r, soft) {                       // ندفة ناعمة الحواف (مش دايرة صلبة)
     var key = Math.round(r * 4) + (soft ? 's' : 'h');
@@ -13626,9 +14085,9 @@ XMAS_JS = r"""
     return (sprites[key] = { c: c, size: size });
   }
   var LAYERS = [   // بعيد: صغير وبطيء | وسط | قريب: كبير ومموّه وأسرع
-    { r: [0.8, 1.5], v: [20, 36],  a: [0.35, 0.6],  wind: 0.5, sway: [4, 10],  soft: false, n: small ? 26 : 55 },
-    { r: [1.4, 2.4], v: [42, 72],  a: [0.5, 0.8],   wind: 1.0, sway: [8, 18],  soft: false, n: small ? 18 : 40 },
-    { r: [3.2, 5.2], v: [85, 135], a: [0.35, 0.6],  wind: 1.7, sway: [14, 28], soft: true,  n: small ? 4  : 9  }
+    { r: [0.8, 1.5], v: [20, 36],  a: [0.35, 0.6],  wind: 0.5, sway: [4, 10],  soft: false, n: small ? 14 : 34 },
+    { r: [1.4, 2.4], v: [42, 72],  a: [0.5, 0.8],   wind: 1.0, sway: [8, 18],  soft: false, n: small ? 10 : 24 },
+    { r: [3.2, 5.2], v: [85, 135], a: [0.35, 0.6],  wind: 1.7, sway: [14, 28], soft: true,  n: small ? 3  : 6  }
   ];
   var flakes = [], W = 0, H = 0;
   function rnd(a) { return a[0] + Math.random() * (a[1] - a[0]); }
@@ -13646,10 +14105,12 @@ XMAS_JS = r"""
 
   var last = 0;
   function tick(now) {
+    if (snowOff) { P.__gxRaf = 0; return; }                 // الثلج مقفول: مفيش لوب شغّال خالص
     P.__gxRaf = P.requestAnimationFrame(tick);
-    var dt = Math.min(0.05, (now - last) / 1000 || 0.016); last = now;
+    if (D.hidden) { last = now; return; }                    // التاب مخفي: مفيش رسم
+    if (now - last < 33) return;                             // 30 فريم في الثانية كفاية للثلج
+    var dt = Math.min(0.05, (now - last) / 1000 || 0.033); last = now;
     ctx.clearRect(0, 0, W, H);
-    if (snowOff) return;
     var wind = Math.sin(now / 7000) * 16 + Math.sin(now / 2700 + 1.3) * 8 + 4;   // رياح بتتغير بالراحة
     for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
@@ -13664,7 +14125,7 @@ XMAS_JS = r"""
     }
     ctx.globalAlpha = 1;
   }
-  if (!reduce) P.__gxRaf = P.requestAnimationFrame(tick); else canvas.style.display = 'none';
+  if (!reduce && !snowOff) P.__gxRaf = P.requestAnimationFrame(tick); else if (reduce) canvas.style.display = 'none';
 
   P.__gxResize = function () {
     clearTimeout(P.__gxRt);
@@ -13680,27 +14141,10 @@ XMAS_JS = r"""
   btn.onclick = function () {
     snowOff = !snowOff; btn.className = snowOff ? 'off' : '';
     try { P.localStorage.setItem('gx_snow_off', snowOff ? '1' : '0'); } catch (e) {}
-    if (snowOff) ctx.clearRect(0, 0, W, H);
+    if (snowOff) { ctx.clearRect(0, 0, W, H); }
+    else if (!P.__gxRaf && !reduce) { last = 0; P.__gxRaf = P.requestAnimationFrame(tick); }
   };
   D.body.appendChild(btn);
-
-  // ---------- ثيم شتوي اختياري (لمسة زرقاء باردة خفيفة) ----------
-  var tintOn = false;
-  try { tintOn = P.localStorage.getItem('gx_tint') === '1'; } catch (e) {}
-  var tint = D.createElement('div'); tint.id = 'gx-tint';
-  var tbtn = D.createElement('button'); tbtn.id = 'gx-tint-btn'; tbtn.type = 'button'; tbtn.title = 'Winter tint';
-  tbtn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">' +
-                   '<path d="M12 3l6 7-6 11-6-11z"/><path d="M6 10h12"/></svg>';
-  function applyTint() {
-    if (tintOn) { if (!tint.parentNode) D.body.appendChild(tint); } else if (tint.parentNode) tint.remove();
-    tbtn.className = tintOn ? '' : 'off';
-  }
-  tbtn.onclick = function () {
-    tintOn = !tintOn; applyTint();
-    try { P.localStorage.setItem('gx_tint', tintOn ? '1' : '0'); } catch (e) {}
-  };
-  applyTint();
-  D.body.appendChild(tbtn);
 
   // ---------- لمعة ذهبية: شرارات صغيرة جداً على الأزرار الرئيسية ----------
   var spark = null, sctx = null, sparts = [], sraf = 0, slast = 0, glow = null;
@@ -14066,6 +14510,62 @@ html body .stApp * { scroll-behavior: auto !important; }
 """
 
 
+def page_transition():
+    """انيميشن دخول بعد أي انتقال بين صفحات (opacity + transform بس = خفيف على الجهاز):
+    - الاتجاه بيتغير: النزول في القايمة بيدخّل المحتوى من تحت، والطلوع من فوق، وفتح صفحة تفاصيل من اليمين، والرجوع منها من الشمال.
+    - العناصر بتدخل واحد ورا التاني، وعنوان الصفحة في الشريط العلوي بينزلق، وفي خط تقدّم رفيع فوق بيعدّي.
+    الانيميشن بيتعاد بس لما الصفحة تتغير: بنبدّل اسم الـ keyframes (0/1) فالمتصفح يبدأه من الأول."""
+    ss = st.session_state
+    page = ss.get("page")
+    if ss.get("_pt_page") != page:
+        prev = ss.get("_pt_page")
+        ss["_pt_page"] = page
+        ss["_pt_n"] = (int(ss.get("_pt_n", 0)) + 1) % 2
+        try:
+            menu = MENUS.get((ss.get("user") or {}).get("role"), [])
+        except Exception:
+            menu = []
+        if page in DETAIL_PAGES:
+            mode = "in"
+        elif prev in DETAIL_PAGES:
+            mode = "out"
+        elif prev in menu and page in menu and menu.index(page) < menu.index(prev):
+            mode = "up"
+        else:
+            mode = "down"
+        ss["_pt_mode"] = mode
+    n = int(ss.get("_pt_n", 0))
+    dx, dy = {"in": (30, 0), "out": (-30, 0), "down": (0, 16), "up": (0, -16)}.get(ss.get("_pt_mode", "down"), (0, 16))
+    ease = "cubic-bezier(.22,.8,.26,1)"
+    kf = "".join(
+        f"@keyframes pgIn{i} {{ from {{ opacity: 0; transform: translate3d({dx}px, {dy}px, 0) scale(.992); }} to {{ opacity: 1; transform: none; }} }}"
+        f"@keyframes pgItem{i} {{ from {{ opacity: 0; transform: translate3d({int(dx * .6)}px, {int(dy * 1.25)}px, 0) scale(.985); }} to {{ opacity: 1; transform: none; }} }}"
+        f"@keyframes pgTitle{i} {{ from {{ opacity: 0; transform: translate3d({int(dx * .5)}px, {int(dy * .6) or 8}px, 0); }} to {{ opacity: 1; transform: none; }} }}"
+        f"@keyframes pgBar{i} {{ 0% {{ transform: scaleX(0); opacity: 1; }} 65% {{ transform: scaleX(1); opacity: 1; }} 100% {{ transform: scaleX(1); opacity: 0; }} }}"
+        for i in (0, 1))
+    items = "".join(
+        f'html body .stApp [class*="st-key-content_panel"] > div:nth-child({k}) '
+        f'{{ animation: pgItem{n} .45s {ease} {0.045 * (k - 1):.2f}s both !important; }}\n'
+        for k in range(1, 9))
+    md(f"""<style>
+    {kf}
+    html body .stApp [class*="st-key-content_panel"] {{ animation: pgIn{n} .32s {ease} both; }}
+    {items}
+    html body .stApp .tb-title b {{ animation: pgTitle{n} .5s {ease} .05s both; }}
+    html body .stApp .tb-title span {{ animation: pgTitle{n} .45s {ease} both; }}
+    html body .stApp header[data-testid="stHeader"][data-testid][data-testid]::after {{ content: "" !important; display: block !important; position: fixed; top: 0; left: 0; right: 0; height: 3px;
+        z-index: 1000001; pointer-events: none; transform-origin: left center; background: linear-gradient(90deg, #8B5CF6, #D946EF, #38BDF8);
+        box-shadow: 0 0 12px rgba(167,139,250,.8); animation: pgBar{n} .85s cubic-bezier(.3,.7,.2,1) both !important; }}
+    html body .stApp .stButton > button, html body .stApp [data-testid="stSidebar"] button {{ transition: transform .15s ease, background-color .2s ease, border-color .2s ease, box-shadow .2s ease; }}
+    html body .stApp .stButton > button:active {{ transform: scale(.97); }}
+    @media (prefers-reduced-motion: reduce) {{
+      html body .stApp [class*="st-key-content_panel"], html body .stApp [class*="st-key-content_panel"] > div,
+      html body .stApp .tb-title b, html body .stApp .tb-title span,
+      html body .stApp header[data-testid="stHeader"][data-testid][data-testid]::after {{ animation: none !important; }}
+    }}
+    </style>""")
+
+
 def main():
     initialize_session()
     _daily_backup(date.today().isoformat())
@@ -14120,6 +14620,7 @@ def main():
     app_nav(user)
     topbar(user)
     xmas_welcome_dialog(user)
+    page_transition()
     with st.container(key="content_panel"):
         render_page()
 
@@ -16911,7 +17412,10 @@ def install_extras(ns):
             run_reminders()
         except Exception:
             pass
-        orig_main()
+        try:
+            orig_main()
+        finally:
+            flush_css_injection()
         if prof is not None:
             slow = sorted(prof["slow"], reverse=True)[:5]
             line = (f"Profile: main() took {(time.perf_counter() - t_start) * 1000:.0f} ms. "
