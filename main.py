@@ -13674,8 +13674,13 @@ def _assistant_render_msg(role, content, created_at=None, files=None):
 
 
 # ---------- توليد الصور والملفات ----------
-_IMG_REQ = re.compile(r"(اعمل|إعمل|ارسم|صمم|صمّم|ولد|ولّد)\S*.{0,30}?(صور[ةه]|رسم[ةه]|لوجو|بوستر)|^\s*ارسم|\b(generate|draw|create|make|design)\b.{0,30}\b(image|picture|logo|poster)\b", re.I)
-_FILE_REQ = re.compile(r"(اعمل|إعمل|جهز|جهّز|ولد|ولّد|اكتب|حول|حوّل)\S*.{0,30}?(ملف|شيت|برزنتيشن|عرض تقديمي|وورد|اكسل|إكسل)|\b(generate|create|make|export)\b.{0,30}\b(file|document|sheet|presentation|docx|xlsx|pptx|csv)\b", re.I)
+_IMG_REQ = re.compile(
+    r"^(?!.*(ازاي|إزاي|how (do|to|can i))).*?("
+    r"(عمل|ارسم|ترسم|صمم|صمّم|ولد|ولّد|تولد|طلع)\S*(\s+\S+){0,3}?\s+(?<!\S)(صور[ةه]|رسم[ةه]|لوجو|بوستر)"
+    r"|(عايز|عاوز|محتاج|هات)\S*\s+(صور[ةه]|رسم[ةه]|لوجو|بوستر)(?!\S)"
+    r"|^\s*(ارسم|إرسم|صورلي)"
+    r"|\b(generate|draw|create|make|design)\b.{0,30}\b(image|picture|photo|logo|poster)\b)", re.I | re.S)
+_FILE_REQ = re.compile(r"(عمل|جهز|جهّز|ولد|ولّد|اكتب|حول|حوّل)\S*.{0,30}?(ملف|شيت|برزنتيشن|عرض تقديمي|وورد|اكسل|إكسل)|\b(generate|create|make|export)\b.{0,30}\b(file|document|sheet|presentation|docx|xlsx|pptx|csv)\b", re.I)
 _FILE_BLOCK = re.compile(r"<<<FILE:\s*([^>\n]{1,80})>>>\n(.*?)\n?<<<END FILE>>>", re.S)
 
 ASSISTANT_MAKE_RULES = """CREATING FILES
@@ -13960,7 +13965,7 @@ def student_assistant_screen():
                                    + ". Use this only when it helps the answer; do not list them unprompted.")
                     system += "\n" + _assistant_platform_guide() + _assistant_account_snapshot(student)
                     system += "\n\n" + ASSISTANT_AUTO + "\n\n" + ASSISTANT_FILE_RULES + "\n\n" + ASSISTANT_MAKE_RULES
-                    if _IMG_REQ.search(prompt):
+                    if _IMG_REQ.search(prompt) and not records:
                         with st.chat_message("assistant", avatar=_AI_AVATAR):
                             loader = st.empty()
                             loader.markdown(_gen_loader("image"), unsafe_allow_html=True)
