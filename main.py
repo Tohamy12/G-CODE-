@@ -18404,5 +18404,16 @@ def _assistant_stream(system, messages):
     return _prev_stream(system, messages)
 
 
+# ---------- البانرات: الصورة كاملة من غير قص ----------
+_orig_image_button = image_button
+
+
+def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover", on_click=None, args=()):
+    if str(key).startswith(("hero_", "side_", "strip_", "dash_inner", "trn_top", "tp_side", "docslot_")):
+        fit = "contain"
+    return _orig_image_button(key, label, rel, height=height, help=help, badge=badge, fit=fit,
+                              on_click=on_click, args=args)
+
+
 if __name__ == "__main__":
     main()
