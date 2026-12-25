@@ -18411,6 +18411,18 @@ _orig_image_button = image_button
 def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover", on_click=None, args=()):
     if str(key).startswith(("hero_", "side_", "strip_", "dash_inner", "trn_top", "tp_side", "docslot_")):
         fit = "contain"
+        path = media_path(rel) if rel else None
+        if path and path.is_file():
+            try:
+                from PIL import Image, ImageOps
+                with Image.open(path) as img:
+                    w, h = ImageOps.exif_transpose(img).size
+                # المكان بياخد شكل الصورة: مليان على الآخر من غير قص ولا أسود
+                safe = re.sub(r"[^a-zA-Z0-9_]", "_", str(key))
+                md(f"<style>html body .stApp .st-key-{safe} button[kind][kind] {{ height: auto !important; "
+                   f"min-height: 0 !important; aspect-ratio: {w} / {h} !important; }}</style>")
+            except Exception:
+                pass    # لو الصورة مش مقروءة بنسيب المقاس العادي
     return _orig_image_button(key, label, rel, height=height, help=help, badge=badge, fit=fit,
                               on_click=on_click, args=args)
 
