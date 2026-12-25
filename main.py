@@ -18427,5 +18427,23 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
                               on_click=on_click, args=args)
 
 
+# ---------- غلاف البلاي ليست: الصورة كاملة والاسم تحتها ----------
+_orig_cover_banner = cover_banner
+
+
+def cover_banner(tid, title, rel, subtitle="", chips_html="", height=250):
+    uri = image_data_uri(rel) if rel else None
+    if not uri:
+        return _orig_cover_banner(tid, title, rel, subtitle, chips_html, height)
+    md(f"""
+    <div style="margin-bottom:18px">
+    <img src="{uri}" alt="{esc(title)}" style="display:block;width:100%;height:auto;border-radius:22px">
+    <div style="font-size:clamp(22px,4vw,32px);font-weight:800;margin-top:14px;line-height:1.2">{esc(title)}</div>
+    <div style="opacity:.75;font-size:14px;margin-top:6px">{esc(subtitle)}</div>
+    <div style="margin-top:12px">{chips_html}</div>
+    </div>
+    """)
+
+
 if __name__ == "__main__":
     main()
