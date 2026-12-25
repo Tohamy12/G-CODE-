@@ -1511,6 +1511,8 @@ def _journal_mode():
     forced = os.environ.get("GCODE_DB_JOURNAL", "").strip().lower()
     if forced in ("wal", "delete"):
         return forced
+    if os.name == "nt":      # ويندوز: بنستخدم الوضع العادي عشان نتفادى disk I/O error
+        return "delete"
     path = str(DB).lower()
     return "delete" if any(k in path for k in ("onedrive", "dropbox", "google drive", "icloud")) else "wal"
 
@@ -1522,7 +1524,7 @@ def connect():
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
         conn.execute("PRAGMA cache_size=-16000")        # 16MB cache لكل اتصال بدل 2MB الافتراضي
-        conn.execute("PRAGMA mmap_size=134217728")      # قراءة أسرع من الملف (128MB)
+        conn.execute(f"PRAGMA mmap_size={0 if os.name == 'nt' else 134217728}")      # قراءة أسرع من الملف (128MB)
     except sqlite3.OperationalError:
         pass   # لو الملف مقفول أو الدسك بيرفض، الأوامر الجاية هي اللي هتبين المشكلة الحقيقية
     return conn
@@ -18436,11 +18438,20 @@ def cover_banner(tid, title, rel, subtitle="", chips_html="", height=250):
     if not uri:
         return _orig_cover_banner(tid, title, rel, subtitle, chips_html, height)
     md(f"""
-    <div style="margin-bottom:18px">
-    <img src="{uri}" alt="{esc(title)}" style="display:block;width:100%;height:auto;border-radius:22px">
-    <div style="font-size:clamp(22px,4vw,32px);font-weight:800;margin-top:14px;line-height:1.2">{esc(title)}</div>
-    <div style="opacity:.75;font-size:14px;margin-top:6px">{esc(subtitle)}</div>
-    <div style="margin-top:12px">{chips_html}</div>
+    <div style="position:relative;overflow:hidden;border-radius:26px;margin-bottom:22px;background:#140d28;
+         border:1px solid rgba(167,139,250,.35);box-shadow:0 18px 45px rgba(76,29,149,.35)">
+    <div style="position:absolute;inset:-40px;background:url('{uri}') center/cover;filter:blur(40px) saturate(1.3);opacity:.45"></div>
+    <div style="position:absolute;inset:0;background:linear-gradient(115deg,rgba(20,13,40,.45),rgba(20,13,40,.88) 70%)"></div>
+    <div style="position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:30px;padding:24px">
+    <img src="{uri}" alt="{esc(title)}" style="flex:1 1 320px;min-width:0;width:100%;height:auto;max-height:320px;
+         object-fit:contain;border-radius:18px;filter:drop-shadow(0 14px 24px rgba(0,0,0,.45))">
+    <div style="flex:1 1 280px;min-width:0">
+    <div style="width:46px;height:4px;border-radius:4px;margin-bottom:14px;background:linear-gradient(90deg,#8B5CF6,#22D3EE)"></div>
+    <div style="color:#fff;font-size:clamp(24px,3vw,34px);font-weight:800;line-height:1.2">{esc(title)}</div>
+    <div style="color:#D9D2EA;font-size:16px;margin-top:10px">{esc(subtitle)}</div>
+    <div style="color:#fff;margin-top:18px;line-height:2.4">{chips_html}</div>
+    </div>
+    </div>
     </div>
     """)
 
