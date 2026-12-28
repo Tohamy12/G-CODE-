@@ -5739,6 +5739,19 @@ def price_label(price):
     return "Free" if value <= 0 else f"{value:,.0f} EGP"
 
 
+def offer_text(course_id):
+    """كلام "عليه أوفر" للكورس اللي عليه عرض شغال، أو "" لو مفيش."""
+    row = one("SELECT price, offer_price, offer_ends FROM courses WHERE id=?", (int(course_id),))
+    if not row or not _offer_is_active(row["offer_price"], row["offer_ends"]):
+        return ""
+    old, new = float(row["price"] or 0), float(row["offer_price"] or 0)
+    if old <= 0 or new >= old:
+        return ""
+    percent = max(1, round((old - new) * 100 / old))
+    return _qt(f"On offer: {percent}% off (was {price_label(old)})",
+               f"عليه أوفر: خصم {percent}% (كان بـ {price_label(old)})")
+
+
 def seats_left(course):
     """None = غير محدود."""
     seats = int(course["seats"] or 0)
@@ -6899,7 +6912,7 @@ def training_card(course, student, mine, prefix, featured=False):
             """)
         with col2:
             md(f"""
-            <div class="tc-price"><b>{esc(price_label(course['price']))}</b><span>per student</span></div>
+            <div class="tc-price"><b>{esc(price_label(course['price']))}</b><span>per student</span><div>{esc(offer_text(course_id))}</div></div>
             """)
 
         if course.get("reason"):
@@ -7981,6 +7994,7 @@ def offline_card(course, student, mine):
             <div style="text-align:center;background:rgba(139,92,246,0.15);padding:12px;border-radius:12px;">
             <div style="font-size:20px;font-weight:800;color:#C4B5FD;">{esc(price_label(course['price']))}</div>
             <div style="font-size:10px;color:#A69DB8;">PER STUDENT</div>
+                <div style="font-size:12px;">{esc(offer_text(cid))}</div>
             </div>
             """)
         if student:
@@ -9248,7 +9262,7 @@ def playlist_card(course, prefix, mine=None):
         badge = access_badge(mine.get(tid)) if mine is not None else ""
         rl = rating_label(course)
         md(f'<div class="pl-meta">{esc(provider_label(course))} • {n} video{"s" if n != 1 else ""} • '
-           f'{esc(price_label(course["price"]))}{(" • " + esc(rl)) if rl else ""} &nbsp;{badge}</div>')
+           f'{esc(price_label(course["price"]))}{(" • " + esc(rl)) if rl else ""} &nbsp;{badge}<br>{esc(offer_text(tid))}</div>')
         sid = my_student_id()
         if sid:
             if mine is not None and mine.get(tid) == "Accepted" and n:
@@ -9604,6 +9618,8 @@ def training_page():
              f'<span class="tag">{esc(training["level"], "All Levels")}</span>'
              f'<span class="tag">{n} video{"s" if n != 1 else ""}</span>'
              f'<span class="tag">{esc(price_label(training["price"]))}</span>')
+    if offer_text(tid):
+        chips += f'<span class="tag">{esc(offer_text(tid))}</span>'
     _rl = rating_label(training)
     if _rl:
         chips += f'<span class="tag">{esc(_rl)}</span>'
@@ -15340,6 +15356,44 @@ def _wrap_add_note(orig):
     return add_note
 
 
+_HONOR_CSS = """<style>
+.hb-podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; margin: 34px 0 16px; }
+.hb-top { position: relative; text-align: center; padding: 34px 10px 16px; border-radius: 18px; border: 1px solid var(--hb); background: rgba(139,92,246,0.08); }
+.hb-top.p1 { order: 2; --hb: #F5B301; min-height: 200px; } .hb-top.p2 { order: 1; --hb: #A8B3C4; min-height: 176px; } .hb-top.p3 { order: 3; --hb: #CD7F45; min-height: 160px; }
+.hb-av { width: 44px; height: 44px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #7C3AED; color: #FFFFFF; font-weight: 800; font-size: 18px; }
+.hb-top .hb-av { position: absolute; top: -28px; left: 50%; transform: translateX(-50%); width: 56px; height: 56px; border: 3px solid var(--hb); }
+.hb-medal { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--hb); color: #1B1330; font-weight: 900; }
+.hb-name { font: 700 15.5px/1.45 'Cairo', 'Inter', sans-serif; overflow-wrap: anywhere; }
+.hb-top .hb-name { margin: 8px 0 4px; }
+.hb-pts { font-weight: 800; font-size: 20px; } .hb-sub { font-size: 12px; opacity: 0.65; }
+.hb-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 8px; border-radius: 14px; border: 1px solid rgba(139,92,246,0.22); }
+.hb-row .hb-rank { width: 26px; text-align: center; font-weight: 800; opacity: 0.6; }
+.hb-row .hb-name { flex: 1; min-width: 0; } .hb-row .hb-pts { font-size: 16px; text-align: end; }
+.hb-me { border: 2px solid #8B5CF6 !important; background: rgba(139,92,246,0.18) !important; }
+@media (max-width: 640px) { .hb-podium { gap: 6px; } .hb-name { font-size: 13px; } .hb-pts { font-size: 16px; } }
+</style>"""
+
+
+def honor_list_html(top, my_id):
+    """أول 3 على منصة تتويج، والباقي صفوف مرتبة، وصف الطالب نفسه متعلّم."""
+    podium, rows = [], []
+    for rank, r in enumerate(top.itertuples(), 1):
+        name = " ".join(str(r.name or "").split()) or "Student"
+        me = int(r.id) == int(my_id)
+        mine = " hb-me" if me else ""
+        you = " (أنت)" if me else ""
+        avatar = f'<div class="hb-av">{esc(name[0].upper())}</div>'
+        label = f'<div class="hb-name" dir="auto">{esc(name)}{you}</div>'
+        badges = f'<div class="hb-sub">{int(r.nb)} badges</div>'
+        if rank <= 3:
+            podium.append(f'<div class="hb-top p{rank}{mine}">{avatar}<div class="hb-medal">{rank}</div>{label}'
+                          f'<div class="hb-pts">{int(r.pts)}</div><div class="hb-sub">points</div>{badges}</div>')
+        else:
+            rows.append(f'<div class="hb-row{mine}"><span class="hb-rank">{rank}</span>{avatar}{label}'
+                        f'<div><div class="hb-pts">{int(r.pts)}</div>{badges}</div></div>')
+    return _HONOR_CSS + f'<div class="hb-podium">{"".join(podium)}</div>' + "".join(rows)
+
+
 def honor_board_screen():
     sid = _ns["my_student_id"]()
     page_header("Honor Board", "Earn points by watching lessons, asking questions and passing quizzes.")
@@ -15381,20 +15435,15 @@ def honor_board_screen():
     except Exception:
         pass
     section_title("Top 10 Students")
-    top = _q("""SELECT s.name AS name, SUM(p.points) AS pts,
+    top = _q("""SELECT s.id AS id, s.name AS name, SUM(p.points) AS pts,
                        (SELECT COUNT(*) FROM badges b WHERE b.student_id = s.id) AS nb
                 FROM students s JOIN points_log p ON p.student_id = s.id
                 GROUP BY s.id ORDER BY pts DESC LIMIT 10""")
     if top.empty:
         empty_state("No points yet", "Watch a lesson and you will be the first on the board.")
         return
-    view = pd.DataFrame({
-        "Rank": range(1, len(top) + 1),
-        "Student": top["name"],
-        "Points": top["pts"].astype(int),
-        "Badges": top["nb"].astype(int),
-    })
-    st.dataframe(view, use_container_width=True, hide_index=True)
+    md(honor_list_html(top, sid))
+
 
 
 # =====================================================
@@ -15841,6 +15890,8 @@ def offline_detail_page():
              f'<span class="tag">{esc(course["level"], "All Levels")}</span>'
              f'<span class="tag">{esc(price_label(course["price"]))}</span>'
              f'<span class="tag">{esc(seats_text)}</span>')
+    if offer_text(cid):
+        chips += f'<span class="tag">{esc(offer_text(cid))}</span>'
     cover_banner(cid, course["title"], course.get("cover_path"), provider_label(course), chips)
     spacer(10)
     _offer_banner(course)
@@ -18172,6 +18223,92 @@ def _student_table(title, sql, sid):
         st.dataframe(df, use_container_width=True, hide_index=True)
 
 
+def _sf_bars(items):
+    """items = [(label, percent)] → أعمدة أفقية."""
+    md("<div class='sf-bars'>" + "".join(
+        f"<div class='sf-bar'><span>{esc(label)}</span><i><b style='width:{max(0, min(int(v), 100))}%'></b></i><em>{int(v)}%</em></div>"
+        for label, v in items) + "</div>")
+
+
+def _sf_cards(items):
+    md("<div class='sf-grid'>" + "".join(
+        f"<div class='sf-cell'><small>{esc(k)}</small><strong>{esc(str(v))}</strong></div>" for k, v in items) + "</div>")
+
+
+def _sf_answer(q, value):
+    """بيحوّل كود الإجابة (a / b / p1...) لنص السؤال المفهوم."""
+    tx = lambda d: _qt(d.get("en", ""), d.get("ar", ""))
+    opts = {o["id"]: o for o in q.get("options", [])}
+    pick = lambda i: tx(opts[i]) if i in opts else str(i)
+    if q["type"] == "pairs" and isinstance(value, dict):
+        return [tx(p[value[p["id"]]]) for p in q["pairs"] if value.get(p["id"]) in ("a", "b")]
+    if q["type"] == "roles" and isinstance(value, dict):
+        return [f"{name}: {pick(value[k])}" for k, name in
+                (("first", _qt("First choice", "الاختيار الأول")), ("second", _qt("Second choice", "الاختيار التاني")))
+                if value.get(k)]
+    if isinstance(value, list):
+        return [pick(v) for v in value]
+    text = pick(value)
+    if q["type"] == "aptitude" and q.get("correct"):
+        text += "  ✓" if value == q["correct"] else "  ✗"
+    return [text]
+
+
+def _sf_quiz(raw):
+    res = pretest.parse(raw) if pretest else None
+    if not res:
+        st.info(_qt("This student has not taken the quiz yet.", "الطالب لسه ما عملش الاختبار."))
+        return
+    cons = res.get("consistency")
+    cells = [(_qt("Answered", "الأسئلة المجابة"), f"{res.get('answered', 0)} / {res.get('total', 0)}"),
+             (_qt("Not sure", "مش متأكد"), res.get("unsure", 0)),
+             (_qt("Answer consistency", "اتساق الإجابات"), f"{round(cons * 100)}%" if cons is not None else "-"),
+             (_qt("Suggested level", "المستوى المقترح"), res.get("level") or "-"),
+             (_qt("Quiz mode", "طريقة الاختبار"), _qt("Chat", "شات") if res.get("mode") == "chat" else _qt("Questions", "أسئلة")),
+             (_qt("Date", "التاريخ"), str(res.get("ts") or "-").replace("T", "  ")[:17])]
+    _sf_cards(cells)
+    if res.get("chat_summary"):
+        st.info(res["chat_summary"])
+    left, right = st.columns(2)
+    with left:
+        section_title(_qt("Best tracks", "أنسب التراكات"))
+        _sf_bars(sorted((res.get("fit") or {}).items(), key=lambda x: -x[1]))
+    with right:
+        section_title(_qt("Personal style", "أسلوب الطالب"))
+        traits = res.get("traits") or {}
+        _sf_bars([(_qt(pretest.TRAIT_LABEL[k]["en"], pretest.TRAIT_LABEL[k]["ar"]), round(v * 100))
+                  for k, v in sorted(traits.items(), key=lambda x: -x[1]) if k in pretest.TRAIT_LABEL])
+    answers = res.get("answers") or {}
+    with st.expander(_qt("Questions and answers", "الأسئلة وإجابات الطالب")):
+        for q in pretest.QUESTIONS:
+            value = answers.get(q["id"])
+            if value in (None, "", [], {}):
+                continue
+            rows = "".join(f"<li>{esc(a)}</li>" for a in _sf_answer(q, value))
+            md(f"<div class='sf-qa'><strong>{esc(_qt(q['en'], q['ar']))}</strong><ul>{rows}</ul></div>")
+    msgs = (answers.get("chat") or {}).get("msgs") or []
+    if msgs:
+        with st.expander(_qt("Chat with G Guide", "محادثة G Guide")):
+            for m in msgs:
+                with st.chat_message("assistant" if m.get("r") == "bot" else "user"):
+                    st.text(str(m.get("c", "")))
+
+
+_SF_CSS = """<style>
+.sf-head { display: flex; align-items: center; gap: 16px; padding: 18px; border-radius: 16px; border: 1px solid rgba(139,92,246,0.35); background: rgba(139,92,246,0.10); }
+.sf-avatar { width: 58px; height: 58px; flex: none; border-radius: 50%; display: grid; place-items: center; background: #7C3AED; color: #FFFFFF; font-size: 24px; font-weight: 800; }
+.sf-head h3 { margin: 0; padding: 0; } .sf-head p { margin: 4px 0 0; opacity: 0.7; overflow-wrap: anywhere; }
+.sf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 12px 0; }
+.sf-cell { padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(139,92,246,0.25); overflow-wrap: anywhere; }
+.sf-cell small { display: block; opacity: 0.6; margin-bottom: 4px; }
+.sf-bar { display: grid; grid-template-columns: 40% 1fr 44px; align-items: center; gap: 10px; margin: 9px 0; font-size: 13.5px; }
+.sf-bar i { height: 9px; border-radius: 99px; background: rgba(139,92,246,0.18); overflow: hidden; }
+.sf-bar b { display: block; height: 100%; border-radius: 99px; background: #8B5CF6; }
+.sf-bar em { font-style: normal; font-weight: 700; text-align: end; }
+.sf-qa { padding: 10px 0; border-bottom: 1px solid rgba(139,92,246,0.2); } .sf-qa ul { margin: 6px 0 0; }
+</style>"""
+
+
 def admin_student_file_screen():
     page_header("Student File", "Profile, trainings and payments on one page.")
     students = read("SELECT * FROM students ORDER BY name")
@@ -18181,24 +18318,47 @@ def admin_student_file_screen():
     labels = {int(r["id"]): f"{r['name']} - {r['email']}" for _, r in students.iterrows()}
     sid = st.selectbox("Student", list(labels), format_func=labels.get)
     row = students[students["id"] == sid].iloc[0]
-    info = [(c, v) for c, v in row.items()
-            if not _AI_HIDE.search(c) and c not in ("id", "user_id") and pd.notna(v) and str(v).strip()]
-    with st.container(border=True):
-        for c, v in info:
-            st.text(f"{c}: {v}")
+    info = {c: v for c, v in row.items()
+            if not _AI_HIDE.search(c) and c not in ("id", "user_id", "quiz_result") and pd.notna(v) and str(v).strip()}
+    md(_SF_CSS)
+    name = str(info.pop("name", "") or "-")
+    contact = " • ".join(str(info.pop(c)) for c in ("email", "phone") if c in info)
+    md(f"<div class='sf-head'><div class='sf-avatar'>{esc(name[:1].upper())}</div>"
+       f"<div><h3>{esc(name)}</h3><p>{esc(contact)}</p></div></div>")
+
+    names = {"university": ("University", "الجامعة"), "level": ("Study year", "السنة الدراسية"),
+             "major": ("Major", "التخصص"), "interests": ("Interests", "الاهتمامات"), "track": ("Track", "التراك"),
+             "created_at": ("Joined", "تاريخ التسجيل"), "wallet_frozen": ("Wallet frozen", "المحفظة موقوفة")}
+    if "wallet_frozen" in info:
+        info["wallet_frozen"] = _qt("Yes", "أيوه") if info["wallet_frozen"] else _qt("No", "لا")
+    if "created_at" in info:
+        info["created_at"] = str(info["created_at"])[:10]
+
     money = _orig_page_allowed(current_user(), "Wallet")
-    _student_table("Trainings", """SELECT c.title AS "Training", e.status AS "Status"
-        FROM enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=? ORDER BY e.id DESC""", sid)
+    tab_names = [_qt("Profile", "البيانات"), _qt("Quiz result", "نتيجة الاختبار"), _qt("Trainings", "التدريبات")]
+    if money:
+        tab_names.append(_qt("Payments", "المدفوعات"))
+    else:
+        info.pop("wallet_frozen", None)
+    tabs = st.tabs(tab_names)
+    with tabs[0]:
+        _sf_cards([(_qt(*names[c]) if c in names else c.replace("_", " ").title(), v) for c, v in info.items()])
+    with tabs[1]:
+        _sf_quiz(row.get("quiz_result"))
+    with tabs[2]:
+        _student_table("Trainings", """SELECT c.title AS "Training", e.status AS "Status"
+            FROM enrollments e JOIN courses c ON c.id=e.course_id WHERE e.student_id=? ORDER BY e.id DESC""", sid)
     if not money:
         return
-    metric_card("Wallet balance (EGP)", int(wallet_balance(sid)))
-    _student_table("Wallet history", """SELECT created_at AS "Date", kind AS "Type", amount AS "Amount",
-        status AS "Status" FROM wallet_tx WHERE student_id=? ORDER BY id DESC LIMIT 50""", sid)
-    _student_table("Installments", """SELECT c.title AS "Training", e.second_status AS "Second payments",
-        e.second_due AS "Due date" FROM enrollments e JOIN courses c ON c.id=e.course_id
-        WHERE e.student_id=? AND e.plan='split'""", sid)
-    _student_table("Refund requests", """SELECT reason AS "Reason", status AS "Status"
-        FROM refund_requests WHERE student_id=? ORDER BY id DESC""", sid)
+    with tabs[3]:
+        metric_card("Wallet balance (EGP)", int(wallet_balance(sid)))
+        _student_table("Wallet history", """SELECT created_at AS "Date", kind AS "Type", amount AS "Amount",
+            status AS "Status" FROM wallet_tx WHERE student_id=? ORDER BY id DESC LIMIT 50""", sid)
+        _student_table("Installments", """SELECT c.title AS "Training", e.second_status AS "Second payments",
+            e.second_due AS "Due date" FROM enrollments e JOIN courses c ON c.id=e.course_id
+            WHERE e.student_id=? AND e.plan='split'""", sid)
+        _student_table("Refund requests", """SELECT reason AS "Reason", status AS "Status"
+            FROM refund_requests WHERE student_id=? ORDER BY id DESC""", sid)
 
 
 PAGE_PERMS.update({"Inbox": "requests", "StudentFile": "people"})
