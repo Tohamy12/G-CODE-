@@ -5965,71 +5965,30 @@ def apply_coupon(course_id, student_id, code):
 
 
 def payment_box(price, course_id=None, student_id=None):
-    """بيظهر رقم انستا باي وفودافون كاش لو التدريب مدفوع، وكوبون الخصم، ورفع الإيصال."""
+    """الدفع من المحفظة بس، ومعاه كوبون الخصم."""
     try:
         value = float(price or 0)
     except (TypeError, ValueError):
         value = 0
     if value <= 0:
         return
-    row = None
-    if course_id and student_id:
-        row = one("SELECT receipt_path, coupon_code, paid_price FROM enrollments WHERE course_id=? AND student_id=?",
-                  (int(course_id), int(student_id)))
-    shown = row["paid_price"] if row and row["paid_price"] is not None else price
-    coupon_note = f" (coupon {esc(row['coupon_code'])} applied)" if row and row["coupon_code"] else ""
-    info = installment_info(course_id, student_id) if course_id and student_id else None
-    if info:
-        pn = st.session_state.get("_pay_n", 0) + 1
-        st.session_state["_pay_n"] = pn
-        picked = st.radio("How do you want to pay?", ["full", "split"], index=1 if info["plan"] == "split" else 0,
-                          horizontal=True, key=f"plan_{pn}", disabled=info["locked"],
-                          format_func=lambda k: "Pay in full" if k == "full" else f"2 installments ({info['pct']}% now)")
-        if picked != info["plan"] and not info["locked"]:
-            write("UPDATE enrollments SET plan=? WHERE course_id=? AND student_id=?",
-                  (picked, int(course_id), int(student_id)))
-            st.rerun()
-        if info["locked"]:
-            st.caption("The payment plan is locked because you already sent a receipt.")
-    if course_id and student_id:
-        _t = one("SELECT title FROM courses WHERE id=?", (int(course_id),))
-        wallet_actions(int(course_id), _t["title"] if _t else "this training", int(student_id),
-                       f"pbw{int(course_id)}_{st.session_state.get('_pay_n', 0)}")
-    split = bool(info and info["plan"] == "split")
-    if split:
-        shown = info["first"]
-    extra = (f'<div class="pay-text">Then pay the remaining <b>{esc(price_label(info["second"]))}</b> within '
-             f'{info["days"]} days after your request is approved.</div>') if split else ""
-    md(f"""
-    <div class="pay-box">
-    <div class="pay-title">How to pay</div>
-    <div class="pay-text">Send <b>{esc(price_label(shown))}</b>{coupon_note} to one of the numbers below, then wait for the admin to approve your request.</div>
-    {extra}
-    <div class="pay-row"><span>InstaPay</span><b>{esc(PAYMENT_INSTAPAY)}</b></div>
-    <div class="pay-row"><span>Vodafone Cash</span><b>{esc(PAYMENT_VODAFONE)}</b></div>
-    </div>
-    """)
-    if course_id and student_id:
-        n = st.session_state.get("_pay_n", 0) + 1
-        st.session_state["_pay_n"] = n
-        if not (row and row["coupon_code"]):
-            with st.expander("Have a coupon?"):
-                code = st.text_input("Coupon code", key=f"cp_code_{n}", placeholder="Example: GCODE20")
-                if st.button("Apply coupon", key=f"cp_btn_{n}", use_container_width=True):
-                    ok, msg = apply_coupon(int(course_id), int(student_id), code)
-                    (st.success if ok else st.error)(msg)
-                    if ok:
-                        st.rerun()
-        has_receipt = bool(row and row["receipt_path"])
-        if has_receipt:
-            st.success("Payment receipt sent. The admin will review it.")
-        with st.expander("Replace the receipt" if has_receipt else "Upload the payment receipt"):
-            up = st.file_uploader("Screenshot of the transfer", type=IMAGE_TYPES, key=f"rc_up_{n}")
-            if up and st.button("Send receipt", key=f"rc_btn_{n}", use_container_width=True):
-                if attach_receipt(int(course_id), int(student_id), up):
-                    st.success("Receipt sent. The admin will review it.")
-                else:
-                    st.error(st.session_state.pop("_receipt_err", None) or "That image could not be read. Try a PNG or JPG file.")
+    if not (course_id and student_id):
+        return
+    row = one("SELECT coupon_code FROM enrollments WHERE course_id=? AND student_id=?",
+              (int(course_id), int(student_id)))
+    n = st.session_state.get("_pay_n", 0) + 1
+    st.session_state["_pay_n"] = n
+    _t = one("SELECT title FROM courses WHERE id=?", (int(course_id),))
+    wallet_actions(int(course_id), _t["title"] if _t else "this training", int(student_id),
+                   f"pbw{int(course_id)}_{n}")
+    if not (row and row["coupon_code"]):
+        with st.expander("Have a coupon?"):
+            code = st.text_input("Coupon code", key=f"cp_code_{n}", placeholder="Example: GCODE20")
+            if st.button("Apply coupon", key=f"cp_btn_{n}", use_container_width=True):
+                ok, msg = apply_coupon(int(course_id), int(student_id), code)
+                (st.success if ok else st.error)(msg)
+                if ok:
+                    st.rerun()
 
 
 # =====================================================
@@ -6280,6 +6239,8 @@ def wallet_checkout(student_id, items, label=""):
             return False, f"You already have access to \u201c{c['title']}\u201d."
         if ex and ex["status"] == "Refunded":
             return False, f"\u201c{c['title']}\u201d was cancelled for you. Contact the admin to join again."
+        if ex and enrollment_paid(ex["id"]):
+            return False, f"You already paid for \u201c{c['title']}\u201d. Contact the admin."
         seats = int(c["seats"] or 0)
         if seats > 0 and int(c["accepted"] or 0) >= seats:
             return False, f"\u201c{c['title']}\u201d is full."
@@ -6722,6 +6683,50 @@ def cancel_enrollment(enrollment_id, student_id):
           (enrollment_id, student_id))
 
 
+def enrollment_paid(enrollment_id):
+    """True لو فيه خصم معتمد من المحفظة للاشتراك ده."""
+    return one("SELECT 1 FROM wallet_tx WHERE enrollment_id=? AND kind='purchase' AND status='Approved'",
+               (int(enrollment_id),)) is not None
+
+
+def charge_before_accept(enrollment_id):
+    """مفيش قبول لتدريب بفلوس من غير خصم من المحفظة. بيرجع (نجح, رسالة)."""
+    e = one("""SELECT e.student_id, e.course_id, e.status, e.paid_price, c.title
+               FROM enrollments e JOIN courses c ON c.id = e.course_id WHERE e.id=?""", (int(enrollment_id),))
+    if not e:
+        return False, "Request not found."
+    if e["status"] == "Accepted":
+        return True, ""
+    price = float(e["paid_price"] if e["paid_price"] is not None else _effective_price_for(int(e["course_id"])))
+    if price <= 0:
+        return True, ""
+    refunded = e["status"] == "Refunded"
+    if enrollment_paid(enrollment_id) and not refunded:
+        return True, ""
+    if wallet_frozen(e["student_id"]):
+        return False, "محفظة الطالب موقوفة، مينفعش يتقبل."
+    now = datetime.now().isoformat()
+    with closing(connect()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if not refunded and conn.execute(
+                "SELECT 1 FROM wallet_tx WHERE enrollment_id=? AND kind='purchase' AND status='Approved'",
+                (int(enrollment_id),)).fetchone():
+            conn.rollback()
+            return True, ""
+        bal = float(conn.execute("SELECT COALESCE(SUM(amount),0) FROM wallet_tx WHERE student_id=? AND status='Approved'",
+                                 (e["student_id"],)).fetchone()[0] or 0)
+        if bal + 1e-9 < price:
+            conn.rollback()
+            return False, f"رصيد الطالب ({bal:,.0f} EGP) أقل من سعر التدريب ({price:,.0f} EGP)."
+        conn.execute("""INSERT INTO wallet_tx (student_id, kind, amount, status, note, course_id, enrollment_id, created_at, decided_at, decided_by)
+                        VALUES (?, 'purchase', ?, 'Approved', ?, ?, ?, ?, ?, 'wallet')""",
+                     (e["student_id"], -price, e["title"], e["course_id"], int(enrollment_id), now, now))
+        conn.execute("UPDATE enrollments SET paid_price=?, plan='full' WHERE id=?", (price, int(enrollment_id)))
+        conn.commit()
+    st.cache_data.clear()
+    return True, ""
+
+
 def set_enrollment_status(enrollment_id, status, doctor_id=None):
     """
     الدكتور يقدر يغيّر طلبات تدريباته بس (doctor_id)، والأدمن يغيّر أي طلب.
@@ -6748,6 +6753,10 @@ def set_enrollment_status(enrollment_id, status, doctor_id=None):
         )["c"]
         if taken >= seats:
             return False, "This training is full."
+    if status == "Accepted":
+        ok, message = charge_before_accept(enrollment_id)
+        if not ok:
+            return False, message
     write("UPDATE enrollments SET status=? WHERE id=?", (status, enrollment_id))
     info = one("""SELECT students.user_id AS uid, students.name AS sname, courses.title AS ctitle, courses.id AS cid
                   FROM enrollments JOIN students ON students.id = enrollments.student_id
@@ -6940,10 +6949,18 @@ def training_card(course, student, mine, prefix, featured=False):
                 st.warning("This training is full.")
             else:
                 wallet_actions(course_id, course["title"], student["id"], f"{prefix}_{course_id}")
-                if st.button("Request Access", key=f"{prefix}_enroll_{course_id}", type="primary",
-                             use_container_width=True):
+                if wallet_net_price(course_id, student["id"]) <= 0 and st.button(
+                        "Request Access", key=f"{prefix}_enroll_{course_id}", type="primary",
+                        use_container_width=True):
                     request_enrollment(course_id, student["id"])
                     st.rerun()
+
+
+def can_see_wallet():
+    """الأدمن اللي عنده صلاحية المحفظة بس هو اللي يشوف أرصدة الطلاب."""
+    user = current_user() or {}
+    allowed = globals().get("_orig_page_allowed", page_allowed)
+    return user.get("role") == "admin" and allowed(user, "Wallet")
 
 
 def request_card(e, doctor_id=None, prefix="req"):
@@ -6956,6 +6973,10 @@ def request_card(e, doctor_id=None, prefix="req"):
             st.caption(f"{e['email']}  •  {e['training']}  •  "
                        f"{price_label(e['paid_price'] if e.get('paid_price') else e['price'])}"
                        + (f"  •  coupon {e['coupon_code']}" if e.get("coupon_code") else ""))
+            if doctor_id is None and can_see_wallet():
+                owner = one("SELECT student_id FROM enrollments WHERE id=?", (enrollment_id,))
+                if owner:
+                    st.markdown(f"**رصيد المحفظة الحالي: {wallet_balance(owner['student_id']):,.0f} EGP**")
             bits = [x for x in (e["university"], e["level"], e["major"]) if x]
             if bits:
                 st.caption("  •  ".join(bits))
@@ -8016,7 +8037,8 @@ def offline_card(course, student, mine):
             st.warning("This training is full.")
         else:
             wallet_actions(cid, course["title"], student["id"], f"off_{cid}")
-            if st.button("Request a Seat", key=f"off_req_{cid}", use_container_width=True):
+            if wallet_net_price(cid, student["id"]) <= 0 and st.button(
+                    "Request a Seat", key=f"off_req_{cid}", use_container_width=True):
                 request_enrollment(cid, student["id"])
                 st.rerun()
 
@@ -8991,7 +9013,9 @@ def admin_students_screen():
                   (SELECT COUNT(*) FROM enrollments e
                    WHERE e.student_id = students.id AND e.status='Pending') AS pending,
                   (SELECT COUNT(*) FROM enrollments e
-                   WHERE e.student_id = students.id AND e.status='Accepted') AS approved
+                   WHERE e.student_id = students.id AND e.status='Accepted') AS approved,
+                  (SELECT COALESCE(SUM(w.amount), 0) FROM wallet_tx w
+                   WHERE w.student_id = students.id AND w.status='Approved') AS balance
            FROM students ORDER BY students.id DESC"""
     )
     if students.empty:
@@ -9057,6 +9081,8 @@ def admin_students_screen():
         "Waiting": df["pending"].astype(int),
         "Joined": df["created_at"].fillna("").str[:10],
     })
+    if can_see_wallet():
+        view.insert(3, "Wallet (EGP)", df["balance"].fillna(0).round().astype(int))
     st.dataframe(view, use_container_width=True, hide_index=True)
     t1, t2 = st.columns([3, 1])
     t1.caption(f"Showing {len(df)} of {len(students)} students")
@@ -9087,6 +9113,9 @@ def admin_students_screen():
     <div class="ob-text" style="margin-top:12px;font-size:12px;color:#A69DB8;">Joined {esc(str(s["created_at"] or "")[:10], "unknown")}</div>
     </div>
     """)
+
+    if can_see_wallet():
+        metric_card("Wallet balance (EGP)", int(round(wallet_balance(int(chosen)))))
 
     spacer(8)
     section_title("Requests")
@@ -9747,7 +9776,8 @@ def training_page():
                 st.warning("This playlist is full.")
             else:
                 wallet_actions(tid, training["title"], student["id"], "tp")
-                if st.button("Request Access", key="tp_enroll", type="primary", use_container_width=True):
+                if wallet_net_price(tid, student["id"]) <= 0 and st.button(
+                        "Request Access", key="tp_enroll", type="primary", use_container_width=True):
                     request_enrollment(tid, student["id"])
                     st.rerun()
 
