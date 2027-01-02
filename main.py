@@ -11331,6 +11331,10 @@ SPLASH_HTML = """
 .s2-line { width: 190px; height: 3px; border-radius: 3px; margin-top: 30px; transform-origin: center; opacity: 0;
   background: linear-gradient(90deg, transparent, #7C3AED 25%, #F0ABFC 50%, #7C3AED 75%, transparent); animation: s2Line 0.9s ease 5.4s both; }
 @media (prefers-reduced-motion: reduce) { .splash { display: none !important; } }
+.splash-grid, .splash-dot { display: none !important; }
+.splash-aurora, .splash-orbit, .splash-orbit2, .splash-ring, .splash-imgwrap::after, .s2-l2 .w { animation-iteration-count: 1 !important; }
+.splash-aurora { animation: none !important; }
+.splash-ring.r2, .splash-ring.r3 { display: none !important; }
 </style>
 <div class="splash">
 <div class="splash-aurora a1"></div><div class="splash-aurora a2"></div>
@@ -13889,6 +13893,7 @@ XMAS_JS = r"""
     if (snowOff) { P.__gxRaf = 0; return; }
     P.__gxRaf = P.requestAnimationFrame(tick);
     if (D.hidden) { last = now; return; }
+    if (D.getElementById('gcode-splash-root')) { last = now; return; }
     if (now - last < 33) return;
     var dt = Math.min(0.05, (now - last) / 1000 || 0.033); last = now;
     ctx.clearRect(0, 0, W, H);
