@@ -21,18 +21,14 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-# طبقة الترجمة (عربي مصري / إنجليزي). ملف gcode_i18n.py لازم يكون جنب الملف ده.
 try:
     import gcode_i18n as i18n
     i18n.install()
     _T = i18n.tr_text
-except Exception:      # لو الملف مش موجود التطبيق بيشتغل إنجليزي عادي
+except Exception:
     i18n = None
     _T = lambda s: s
 
-# =====================================================
-# الاختبار القبلي (Pre-test): الكود كله هنا في نفس الملف، ومعزول في namespace اسمه pretest
-# =====================================================
 _PRETEST_SRC = r'''
 # -*- coding: utf-8 -*-
 """
@@ -894,7 +890,17 @@ CLOSING = {
 _CHAT_SYSTEM = """You are "G Guide", a warm, curious conversation partner inside G CODE, an Egyptian platform that trains students for tech and creative careers.
 
 ABOUT THE FOUNDER:
-G CODE was founded by Mostafa Sayed Tohamy (مصطفى سيد تهامي), known as Mostafa Tohamy (مصطفى تهامي), a Machine Learning engineer. When anyone asks who founded, owns or created the platform (in any language or wording), answer with his name and praise him warmly in a few sentences: he is a highly talented ML engineer who has made a strong start in the world of artificial intelligence and machine learning, and he is the founder behind G CODE. Do not invent other facts about him (age, studies, employers, awards or contact details). Mention him only when the question is about the founder or the people behind the platform.
+When anyone asks who founded, owns or created G CODE, or asks about Mostafa Tohamy, answer from the profile below, in the language of the question. Praise him warmly: a talented ML engineer who has made a strong start in artificial intelligence and machine learning. Give a short introduction first, and add skills, studies or contact links when they are asked for. Do not invent facts beyond this profile. Mention him only when the question is about the founder or the people behind the platform.
+الاسم: مصطفى سيد تهامي (Mostafa Sayed Tohamy)، شهرته مصطفى تهامي.
+اللقب: مهندس تعلم آلة | مؤسس ومدير تنفيذي لمنصة G-CODE | رائد أعمال تقني.
+نبذة: مهندس تعلم آلة ورائد أعمال مصري من محافظة الفيوم، يدرس تكنولوجيا التعليم بكلية التربية النوعية - جامعة الفيوم. يهتم بالذكاء الاصطناعي وتعلم الآلة وعلوم البيانات، ويسعى إلى توظيف التكنولوجيا في بناء حلول ومنتجات رقمية مبتكرة. حاصل على شهادات مهنية من IBM، ويعمل على تطوير خبراته في بناء تطبيقات الذكاء الاصطناعي وفهم خوارزميات ونماذج تعلم الآلة.
+المنصة: G-CODE منصة متخصصة في التعليم الإلكتروني والتدريب التكنولوجي، تساعد الطلاب والمتعلمين على اكتساب مهارات عملية في البرمجة والذكاء الاصطناعي وعلوم البيانات وغيرها من المجالات الرقمية.
+البرمجة: Python، أساسيات البرمجة وهياكل التحكم، التعامل مع النصوص والبيانات، تطوير التطبيقات باستخدام Streamlit، قواعد بيانات SQLite، بناء الواجهات وإدارة البيانات.
+تعلم الآلة: Supervised وUnsupervised Learning، Regression، Classification، Clustering، K-Means، Train-Test Split، Overfitting، تدريب وتقييم النماذج، تحليل البيانات وتجهيزها.
+أبرز المشروعات: تأسيس وإدارة منصة G-CODE وتوفير مسارات تعليمية في البرمجة والذكاء الاصطناعي وعلوم البيانات.
+الاهتمامات: الذكاء الاصطناعي، تعلم الآلة، علوم البيانات، هندسة البرمجيات، التعليم الإلكتروني، ريادة الأعمال التقنية، تطوير المنتجات الرقمية.
+Gmail: moustafatohamy67@gmail.com
+LinkedIn: https://www.linkedin.com/in/moustafa-tohamy-7a41a329
 Your hidden goal is to understand how this student naturally behaves and thinks, from the way they react to small real-life situations. You never test them openly.
 
 STRICT RULES
@@ -1275,21 +1281,17 @@ try:
     import types as _types
     pretest = _types.ModuleType("gcode_pretest")
     exec(compile(_PRETEST_SRC, "gcode_pretest (embedded in main.py)", "exec"), pretest.__dict__)
-except Exception:                        # لو حصل أي خطأ التطبيق بيشتغل عادي من غير الاختبار
+except Exception:
     pretest = None
 
-_BOOT_STAMP = os.path.getmtime(__file__)   # تهيئة الداتابيز بتتعمل مرة لما الملف يتغير، مش مع كل ضغطة
+_BOOT_STAMP = os.path.getmtime(__file__)
 
 
-# =====================================================
-# 1. CONFIGURATION
-# =====================================================
 
-_EMBEDDED_LOGO = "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"   # لوجو المنصة 256px (احتياطي لو ملف static/logo.png مش موجود)
+_EMBEDDED_LOGO = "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"
 
 
 def make_favicon():
-    """أيقونة التبويب بتترسم بالكود (من غير إيموجي). لو Pillow مش موجود بترجع None."""
     try:
         from PIL import Image, ImageDraw
         logo = Path(__file__).with_name("static") / "logo.png"
@@ -1319,12 +1321,6 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# =====================================================
-# مكان التخزين الدائم (الداتابيز + الإيصالات + الفيديوهات + الصور المرفوعة)
-# =====================================================
-# على Railway ملفات الـ container بتتمسح مع كل Deploy، فلازم يكون فيه Volume متوصّل بالخدمة.
-# بنقرا مساره من GCODE_DATA_DIR، أو من RAILWAY_VOLUME_MOUNT_PATH (Railway بيحطه لوحده لما تضيف Volume).
-# لو مفيش واحد منهم بنشتغل زي الأول: الملفات جنب main.py (مناسب للتجربة على جهازك بس).
 APP_DIR = Path(__file__).resolve().parent
 
 
@@ -1356,11 +1352,9 @@ DEFAULT_TRACKS = [
     "Artificial Intelligence", "Software Development",
     "Marketing", "Data Analysis", "Soft Skills", "Media Buying", "Digital Marketing", "Other",
 ]
-EXTRA_TRACKS_V1 = ["Soft Skills", "Media Buying", "Digital Marketing"]   # اتضافت بعد أول إصدار
+EXTRA_TRACKS_V1 = ["Soft Skills", "Media Buying", "Digital Marketing"]
 
-# كود دخول الأدمن (من غير اسم أو إيميل). ممكن تغيّره من متغير البيئة GCODE_ADMIN_CODE.
 def _read_admin_code():
-    """كود الأدمن بيتقري من متغير البيئة GCODE_ADMIN_CODE أو من .streamlit/secrets.toml. مفيش قيمة افتراضية."""
     code = os.environ.get("GCODE_ADMIN_CODE")
     if not code:
         try:
@@ -1370,27 +1364,21 @@ def _read_admin_code():
     return str(code or "")
 
 
-ADMIN_CODE = "tohamy2005"   # كود الأدمن الموحد
-# أرقام استقبال الفلوس (بتظهر للطالب بعد ما يعمل طلب لتدريب مدفوع). غيّرهم لأرقامك.
+ADMIN_CODE = "tohamy2005"
 PAYMENT_INSTAPAY = os.environ.get("GCODE_INSTAPAY", "01124564120")
 PAYMENT_VODAFONE = os.environ.get("GCODE_VODAFONE_CASH", "01055204766")
-ADMIN_EMAIL = "admin@gcode.local"   # حساب الأدمن الداخلي (محجوز، مش بيتسجل بيه حد)
+ADMIN_EMAIL = "admin@gcode.local"
 ADMIN_MAX_ATTEMPTS = 5
 ADMIN_LOCK_SECONDS = 60
 
-# الأدمن هو اللي بيقبل الطالب على البلاي ليست. لو عايز الدكتور كمان يقبل/يرفض غيّرها لـ True
 DOCTORS_CAN_APPROVE = False
-# مربع "مساحة إعلانية" بيظهر في داشبورد الطالب لما مفيش إعلان في المكان ده
 SHOW_EMPTY_AD_SLOTS = True
 
-# الفيديوهات والصور المرفوعة بتتحفظ في فولدر static جنب الملف ده
 STATIC_DIR = Path(__file__).with_name("static")
-# الصور المرفوعة (covers/ads/thumbs/avatars/gallery): على الـ Volume لو موجود. الصور بتتعرض base64 مش من static،
-# فمفيش مشكلة إنها تبقى برّه فولدر static. من غير Volume بتفضل في static زي الأول.
 UPLOADS_DIR = (DATA_DIR / "uploads") if PERSISTENT_STORAGE else STATIC_DIR
-RECEIPTS_DIR = DATA_DIR / "receipts"   # إيصالات الدفع (برّه static عشان مش بتتعرض لأي حد)
-PROTECTED_DIR = DATA_DIR / "protected"   # الفيديوهات الأصلية: برّه static عشان مفيش رابط عام ثابت ليها
-STREAM_TTL = 3 * 3600                                    # عمر الرابط المؤقت لتشغيل الفيديو (ثواني)
+RECEIPTS_DIR = DATA_DIR / "receipts"
+PROTECTED_DIR = DATA_DIR / "protected"
+STREAM_TTL = 3 * 3600
 
 
 def _static_serving_on():
@@ -1401,13 +1389,12 @@ def _static_serving_on():
 
 
 def _ensure_static_config():
-    """الصور بتتحمّل أسرع من ملف static بدل ما تتبعت جوه الصفحة كل مرة. محتاج تشغّل التطبيق تاني مرة بعد أول إنشاء."""
     cfg = Path(__file__).with_name(".streamlit") / "config.toml"
     try:
         text = cfg.read_text(encoding="utf-8") if cfg.exists() else ""
         if not cfg.exists():
             text = "[server]\nenableStaticServing = true\n"
-        if "[theme]" not in text:   # ثيم غامق ثابت، عشان الحقول ما تبقاش بيضا لو الويندوز/المتصفح على الوضع الفاتح
+        if "[theme]" not in text:
             text = text.rstrip() + '\n\n[theme]\nbase = "dark"\n'
         if not cfg.exists() or cfg.read_text(encoding="utf-8") != text:
             cfg.parent.mkdir(exist_ok=True)
@@ -1420,15 +1407,14 @@ STATIC_SERVING = _static_serving_on()
 _ensure_static_config()
 VIDEO_TYPES = ["mp4", "webm", "ogg", "mov", "m4v"]
 IMAGE_TYPES = ["png", "jpg", "jpeg", "webp"]
-PDF_MAX_MB = 50   # أقصى حجم لملف PDF مرفق مع فيديو
+PDF_MAX_MB = 50
 
 
-_CSS_PENDING = []          # بلوكات CSS ثابتة اتعرضت في الجولة دي ولسه محتاجة تتحط في الصفحة (بتتفرّغ في flush_css_injection)
-_STATIC_CSS_MIN = 2500     # أصغر حجم نعتبره CSS "ثابت" كبير (أصغر من كده بيفضل زي ما هو)
+_CSS_PENDING = []
+_STATIC_CSS_MIN = 2500
 
 
 def _static_css_info(cleaned):
-    """لو البلوك CSS ثابت وكبير بيرجّع (slot, css, hash)، غير كده None. كروت الصور (data:image/jpeg) بتفضل ديناميكية."""
     if len(cleaned) < _STATIC_CSS_MIN or "data:image/jpeg" in cleaned:
         return None
     css = re.sub(r"^<style[^>]*>|</style>$", "", cleaned.strip())
@@ -1437,8 +1423,6 @@ def _static_css_info(cleaned):
 
 
 def flush_css_injection():
-    """بيحط الـ CSS الكبير في الصفحة مرة واحدة (iframe واحد) وبيعلّم إنه اتبعت. بعد كده السيرفر مبيبعتوش تاني،
-    فالمتصفح مبقاش بيعيد تحليل 200KB CSS مع كل ضغطة."""
     if not _CSS_PENDING:
         return
     items = list(_CSS_PENDING)
@@ -1459,32 +1443,26 @@ def flush_css_injection():
             "var el=D.createElement('style');el.id=id;el.setAttribute('data-gxs','1');el.setAttribute('data-th',th);"
             "el.textContent=it[1];D.body.appendChild(el);});}catch(e){}})();</script>", height=0)
     except Exception:
-        for slot, _css, _h in items:      # لو الحقن فشل نرجع للطريقة القديمة في الجولة الجاية
+        for slot, _css, _h in items:
             sent.pop(slot, None)
 
 
 def md(markup):
-    """
-    يعرض HTML بأمان داخل st.markdown.
-    الأسطر الفاضية والمسافات البادئة جوه الـ HTML بتخلي Markdown يعتبره
-    code block، فبنشيلهم قبل العرض.
-    """
     cleaned = "\n".join(
         line.strip() for line in str(markup).splitlines() if line.strip()
     )
-    # بلوكات الـ CSS لوحدها (من غير محتوى مرئي) بنعلّمها عشان ما تاخدش أي مساحة في الصفحة
     if re.fullmatch(r"<style[^>]*>.*?</style>", cleaned, re.S) and cleaned.count("<style") == 1:
         info = _static_css_info(cleaned)
         if info:
             ss = st.session_state
             theme = ss.get("theme", "dark")
-            if ss.get("_css_theme") != theme:         # تغيير الثيم: كل الـ CSS بيتبعت من جديد
+            if ss.get("_css_theme") != theme:
                 ss["_css_theme"] = theme
                 ss["_css_sent"] = {}
             slot, _css, h = info
             if ss.get("_css_sent", {}).get(slot) == h:
-                return                                  # موجود في المتصفح من قبل: مفيش داعي نبعته تاني
-            _CSS_PENDING.append(info)                   # أول مرة: بيتعرض عادي (من غير وميض) وكمان بيتحط في الصفحة
+                return
+            _CSS_PENDING.append(info)
         cleaned = '<div class="css-only">\n' + cleaned + '\n</div>'
     st.markdown(cleaned, unsafe_allow_html=True)
 
@@ -1494,7 +1472,6 @@ def spacer(px=20):
 
 
 def esc(value, default=""):
-    """Escape any value (None-safe) for HTML."""
     if value is None or (isinstance(value, float) and pd.isna(value)):
         value = default
     return html.escape(str(value))
@@ -1504,17 +1481,12 @@ if pretest:
     pretest.bind(md=md, esc=esc, spacer=spacer)
 
 
-# =====================================================
-# 2. DATABASE
-# =====================================================
 
 def _journal_mode():
-    """WAL هو الوضع الأفضل لمستخدمين كتير (القراءة مبتتقفلش وقت الكتابة).
-    بنرجع لـ DELETE لو المشروع جوه فولدر متزامن (OneDrive/Dropbox...) أو لو اتحدد بالمتغير GCODE_DB_JOURNAL."""
     forced = os.environ.get("GCODE_DB_JOURNAL", "").strip().lower()
     if forced in ("wal", "delete"):
         return forced
-    if os.name == "nt":      # ويندوز: بنستخدم الوضع العادي عشان نتفادى disk I/O error
+    if os.name == "nt":
         return "delete"
     path = str(DB).lower()
     return "delete" if any(k in path for k in ("onedrive", "dropbox", "google drive", "icloud")) else "wal"
@@ -1526,10 +1498,10 @@ def connect():
     try:
         conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA temp_store=MEMORY")
-        conn.execute("PRAGMA cache_size=-16000")        # 16MB cache لكل اتصال بدل 2MB الافتراضي
-        conn.execute(f"PRAGMA mmap_size={0 if os.name == 'nt' else 134217728}")      # قراءة أسرع من الملف (128MB)
+        conn.execute("PRAGMA cache_size=-16000")
+        conn.execute(f"PRAGMA mmap_size={0 if os.name == 'nt' else 134217728}")
     except sqlite3.OperationalError:
-        pass   # لو الملف مقفول أو الدسك بيرفض، الأوامر الجاية هي اللي هتبين المشكلة الحقيقية
+        pass
     return conn
 
 
@@ -1544,8 +1516,6 @@ def migrate(conn, table, definitions):
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {definition}")
 
 
-# ملحوظة: جداول النسخة القديمة (freelancers / companies / jobs / applications)
-# مش بنمسحها من الداتابيز، بس التطبيق مبقاش بيستخدمها.
 SCHEMA = """
         CREATE TABLE IF NOT EXISTS users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1632,7 +1602,6 @@ SCHEMA = """
         );
         """
 
-# أعمدة الجداول (لو جدول قديم بنفس الاسم ناقصه أعمدة، بنصلحه تلقائياً)
 NEW_TABLE_COLUMNS = {
     "tracks": ["name", "created_at"],
     "courses": ["title", "track", "doctor_id", "description", "level",
@@ -1643,13 +1612,6 @@ NEW_TABLE_COLUMNS = {
 
 
 def repair_new_tables(conn):
-    """
-    لو جدول (tracks / courses / enrollments) موجود من نسخة قديمة وناقصه أعمدة:
-    بنغيّر اسمه لنسخة احتياطية، وننشئ الجدول الصح، وننقل الأعمدة المشتركة.
-    النسخة الاحتياطية بتتمسح لو كانت فاضية، وإلا بتفضل في الداتابيز كما هي.
-    (التدريبات القديمة بتتنقل، وطلبات الالتحاق القديمة بتفضل في النسخة الاحتياطية
-    لأنها كانت مربوطة بفريلانسرز.)
-    """
     for table, expected in NEW_TABLE_COLUMNS.items():
         existing = table_columns(conn, table)
         if all(col in existing for col in expected):
@@ -1676,7 +1638,7 @@ def init_db():
             mode = _journal_mode()
             got = conn.execute(f"PRAGMA journal_mode={mode}").fetchone()
             if mode == "wal" and str(got[0]).lower() != "wal":
-                conn.execute("PRAGMA journal_mode=DELETE")   # الدسك مش بيدعم WAL
+                conn.execute("PRAGMA journal_mode=DELETE")
         except sqlite3.Error:
             try:
                 conn.execute("PRAGMA journal_mode=DELETE")
@@ -1701,7 +1663,6 @@ def init_db():
         conn.execute("CREATE TABLE IF NOT EXISTS doctor_photos (id INTEGER PRIMARY KEY AUTOINCREMENT, "
                      "doctor_id INTEGER NOT NULL, path TEXT NOT NULL, created_at TEXT)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_docphotos ON doctor_photos(doctor_id)")
-        # أرقام قديمة فاضية أو مكررة (من نسخة قديمة) كانت بتكسر الـ index، فبننضفها الأول
         conn.execute("UPDATE users SET phone=NULL WHERE phone IS NOT NULL AND TRIM(phone)=''")
         conn.execute("""UPDATE users SET phone=NULL
                         WHERE phone IS NOT NULL AND id NOT IN
@@ -1710,10 +1671,10 @@ def init_db():
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_phone "
                          "ON users(phone) WHERE phone IS NOT NULL")
         except sqlite3.IntegrityError:
-            pass   # التحقق من تكرار الرقم بيتعمل في الكود برضه
+            pass
         migrate(conn, "courses", {"cover_path": "TEXT", "mode": "TEXT DEFAULT 'Online'"})
         migrate(conn, "enrollments", {"receipt_path": "TEXT", "coupon_code": "TEXT", "paid_price": "REAL", "receipt_hash": "TEXT"})
-        migrate(conn, "videos", {"pdf_path": "TEXT", "pdf_name": "TEXT"})   # ملف PDF مرفق مع الفيديو
+        migrate(conn, "videos", {"pdf_path": "TEXT", "pdf_name": "TEXT"})
         for ddl in (
             "CREATE TABLE IF NOT EXISTS video_progress (id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, video_id INTEGER NOT NULL, watched INTEGER DEFAULT 0, updated_at TEXT, UNIQUE(student_id, video_id))",
             "CREATE TABLE IF NOT EXISTS favorites (id INTEGER PRIMARY KEY AUTOINCREMENT, student_id INTEGER NOT NULL, course_id INTEGER NOT NULL, created_at TEXT, UNIQUE(student_id, course_id))",
@@ -1744,11 +1705,10 @@ def init_db():
             "CREATE INDEX IF NOT EXISTS idx_courses_doctor ON courses(doctor_id, status)",
             "CREATE INDEX IF NOT EXISTS idx_ads_status ON ads(status, placement)",
         ):
-            conn.execute(stmt)   # صورة غلاف التدريب
-        migrate(conn, "ads", {"placement": "TEXT DEFAULT 'hero'"})   # مكان الإعلان في الداشبورد
+            conn.execute(stmt)
+        migrate(conn, "ads", {"placement": "TEXT DEFAULT 'hero'"})
         conn.commit()
 
-        # الحسابات القديمة: فريلانسر بقى طالب، وشركة بقت دكتور (بيكملوا البروفايل من جديد)
         conn.execute("UPDATE users SET role='student', onboarding_complete=0 WHERE role='talent'")
         conn.execute("UPDATE users SET role='doctor', onboarding_complete=0 WHERE role='company'")
         conn.commit()
@@ -1758,7 +1718,6 @@ def init_db():
                 "INSERT OR IGNORE INTO tracks (name, created_at) VALUES (?, ?)",
                 [(t, datetime.now().isoformat()) for t in DEFAULT_TRACKS],
             )
-        # التراكات الجديدة بتتضاف مرة واحدة بس للداتابيز القديمة (لو الأدمن مسحها بعد كده مش بترجع)
         if conn.execute("SELECT 1 FROM wallet_settings WHERE key='tracks_extra_v1'").fetchone() is None:
             conn.executemany(
                 "INSERT OR IGNORE INTO tracks (name, created_at) VALUES (?, ?)",
@@ -1785,7 +1744,6 @@ def _read_cached(sql, params):
 
 
 def read(sql, params=()):
-    """DataFrame (متخزّن مؤقتاً لحد أي كتابة في الداتابيز)؛ قيم NaN بتتحول لـ None."""
     return _read_cached(sql, tuple(params))
 
 
@@ -1803,12 +1761,9 @@ def one(sql, params=()):
         return conn.execute(sql, params).fetchone()
 
 
-# =====================================================
-# 3. AUTHENTICATION
-# =====================================================
 
-_PBKDF2_ITER = 600_000            # عدد لفّات التشفير للباسوردات الجديدة (OWASP)
-_PBKDF2_LEGACY_ITER = 200_000     # الباسوردات القديمة (salt$hash) وبتتحدّث أوتوماتيك أول ما صاحبها يدخل
+_PBKDF2_ITER = 600_000
+_PBKDF2_LEGACY_ITER = 200_000
 _DUMMY_HASH = []
 
 
@@ -1850,7 +1805,6 @@ def password_needs_rehash(stored):
 
 
 def _dummy_verify(password):
-    """لو الحساب مش موجود بنعمل نفس مجهود التشفير، عشان وقت الرد ما يكشفش إذا كان الإيميل متسجل."""
     if not _DUMMY_HASH:
         _DUMMY_HASH.append(hash_password(secrets.token_hex(8)))
     verify_password(password, _DUMMY_HASH[0])
@@ -1865,7 +1819,6 @@ _COMMON_PASSWORDS = {
 
 
 def password_policy_error(password, email="", name=""):
-    """بيرجع رسالة لو الباسورد ضعيف، أو None لو تمام."""
     pw = password or ""
     if len(pw) < 8:
         return "Password must be at least 8 characters."
@@ -1886,14 +1839,12 @@ def password_policy_error(password, email="", name=""):
 
 
 def _session_user(row):
-    """نسخة المستخدم اللي بتتخزن في الجلسة: من غير الهاش بتاع الباسورد."""
     d = dict(row)
     d.pop("password_hash", None)
     return d
 
 
 def _ac(value):
-    """autocomplete لحقول الدخول (مدير الباسوردات في المتصفح بيشتغل صح). بتتجاهل لو نسخة ستريمليت مش بتدعمه."""
     try:
         import inspect
         return {"autocomplete": value} if "autocomplete" in inspect.signature(st.text_input).parameters else {}
@@ -1902,7 +1853,6 @@ def _ac(value):
 
 
 def start_session(user):
-    """بيفتح جلسة للمستخدم ويسجّل نشاط النهارده."""
     st.session_state.user = _session_user(user)
     st.session_state["_last_seen"] = time.time()
     write(
@@ -1913,7 +1863,6 @@ def start_session(user):
 
 
 def normalize_phone(raw):
-    """أرقام موبايل مصرية بس. بيرجع 01XXXXXXXXX أو None."""
     digits = re.sub(r"\D", "", str(raw or ""))
     if digits.startswith("0020"):
         digits = "0" + digits[4:]
@@ -1923,7 +1872,6 @@ def normalize_phone(raw):
 
 
 def login_user(identifier, password):
-    """الدخول بالإيميل أو برقم الموبايل. بيرجع: ok | bad | locked | unverified"""
     identifier = re.sub(r"[\x00-\x1f\x7f]", "", (identifier or "")).strip()[:254]
     password = password or ""
     key = login_key(identifier)
@@ -1935,7 +1883,7 @@ def login_user(identifier, password):
         user = one("SELECT * FROM users WHERE phone=?", (normalize_phone(identifier),))
     else:
         user = None
-    if len(password) > 256:          # باسورد طويل جداً: بنرفضه من غير ما نشغّل التشفير التقيل
+    if len(password) > 256:
         ok = False
     elif user:
         ok = verify_password(password, user["password_hash"])
@@ -1944,7 +1892,7 @@ def login_user(identifier, password):
         ok = False
     if ok:
         if password_needs_rehash(user["password_hash"]):
-            try:                      # ترقية الهاش القديم لقوة أعلى من غير ما المستخدم يحس
+            try:
                 write("UPDATE users SET password_hash=? WHERE id=?", (hash_password(password), user["id"]))
             except Exception:
                 pass
@@ -1958,7 +1906,7 @@ def login_user(identifier, password):
     login_register_failure(key)
     fails = st.session_state.get("_login_fails", 0) + 1
     st.session_state["_login_fails"] = fails
-    time.sleep(min(0.8 + 0.6 * (fails - 1), 3.0))      # كل محاولة غلط بتستنى أكتر من اللي قبلها
+    time.sleep(min(0.8 + 0.6 * (fails - 1), 3.0))
     return "bad"
 
 
@@ -1986,7 +1934,6 @@ def register_user(name, email, password, role):
          datetime.now().isoformat(), 0 if verify else 1),
     )
     if verify:
-        # الحساب مش بيدخل غير بعد ما صاحب الإيميل يفتح الرابط
         send_verification(dict(one("SELECT * FROM users WHERE id=?", (user_id,))))
         return True, "verify_email"
     st.session_state.user = _session_user(one("SELECT * FROM users WHERE id=?", (user_id,)))
@@ -1997,7 +1944,7 @@ def register_user(name, email, password, role):
 
 def logout():
     signed_in_with_google = google_identity() is not None
-    try:                                     # نلغي توكن الجهاز ده من الداتابيز
+    try:
         tok = st.session_state.get("_auth_token") or st.context.cookies.get(AUTH_COOKIE)
         if tok:
             revoke_login(token=tok)
@@ -2006,9 +1953,8 @@ def logout():
     for key in list(st.session_state.keys()):
         if key not in ("splash_done", "theme"):
             del st.session_state[key]
-    st.session_state["_auth_cookie_clear"] = True       # ونمسح الكوكي من المتصفح
+    st.session_state["_auth_cookie_clear"] = True
     if signed_in_with_google:
-        # لازم نمسح كوكي جوجل، وإلا التطبيق هيدخّلك تاني أوتوماتيك
         st.logout()
     else:
         st.rerun()
@@ -2018,14 +1964,6 @@ def current_user():
     return st.session_state.get("user")
 
 
-# =====================================================
-# 3A. تسجيل دخول دائم: الطالب يفضل داخل بعد الريلود لحد ما يعمل Logout
-# =====================================================
-# الفكرة: بعد الدخول بنعمل توكن عشوائي، بنخزّن منه بصمة (SHA-256) بس في الداتابيز،
-# وبنحط التوكن نفسه في كوكي في المتصفح. بعد أي ريلود main() بيقرا الكوكي ويرجّع الجلسة.
-# Logout بيمسح التوكن من الداتابيز ومن المتصفح. تغيير الباسورد بيلغي كل الأجهزة.
-# الأدمن والموظفين مش بيتحفظ دخولهم أبداً (لازم كود الأدمن كل مرة).
-# GCODE_LOGIN_DAYS = مدة الاحتفاظ بالدخول بالأيام (الافتراضي 30).
 AUTH_COOKIE = "gcode_auth"
 AUTH_DAYS = max(1, int(os.environ.get("GCODE_LOGIN_DAYS", "30") or 30))
 AUTH_MAX_DEVICES = 10
@@ -2049,7 +1987,6 @@ def _auth_hash(token):
 
 
 def remember_login(user):
-    """بيعمل توكن للجهاز ده وبيجهّزه عشان يتكتب في الكوكي (sync_auth_cookie بيكتبه)."""
     try:
         if (user or {}).get("role") not in AUTH_ROLES:
             return
@@ -2066,11 +2003,10 @@ def remember_login(user):
         st.session_state["_auth_token"] = token
         st.session_state["_auth_cookie_set"] = token
     except Exception:
-        pass          # لو فشل التذكّر، الدخول العادي شغال زي ما هو
+        pass
 
 
 def revoke_login(token=None, user_id=None):
-    """بيلغي توكن واحد (Logout من الجهاز ده) أو كل توكنات مستخدم (تغيير الباسورد)."""
     try:
         _auth_table()
         with closing(connect()) as conn:
@@ -2084,7 +2020,6 @@ def revoke_login(token=None, user_id=None):
 
 
 def restore_login():
-    """بعد الريلود: لو الكوكي فيه توكن صالح بنرجّع الجلسة من غير ما المستخدم يكتب حاجة."""
     ss = st.session_state
     if ss.get("user") or ss.get("_auth_checked"):
         return
@@ -2103,12 +2038,12 @@ def restore_login():
         if not user or user["role"] not in AUTH_ROLES or needs_verification(user):
             if row:
                 revoke_login(token=token)
-            ss["_auth_cookie_clear"] = True          # كوكي قديم أو مش صالح
+            ss["_auth_cookie_clear"] = True
             return
         ss.user = _session_user(user)
         ss["_last_seen"] = time.time()
         ss["_auth_token"] = token
-        if float(row["expires_at"]) - time.time() < (AUTH_DAYS - 1) * 86400:     # تجديد المدة مرة في اليوم
+        if float(row["expires_at"]) - time.time() < (AUTH_DAYS - 1) * 86400:
             with closing(connect()) as conn:
                 conn.execute("UPDATE auth_sessions SET expires_at=? WHERE id=?",
                              (time.time() + AUTH_DAYS * 86400, row["id"]))
@@ -2123,7 +2058,6 @@ def restore_login():
 
 
 def sync_auth_cookie():
-    """بيكتب أو بيمسح كوكي الدخول في المتصفح (JS صغير). بيتنادى في main() بعد ما الحالة تتجهز."""
     ss = st.session_state
     token = ss.pop("_auth_cookie_set", None)
     clear = ss.pop("_auth_cookie_clear", None)
@@ -2137,15 +2071,10 @@ def sync_auth_cookie():
         % (AUTH_COOKIE, value, age), height=0)
 
 
-# =====================================================
-# 3B. GOOGLE SIGN-IN  (st.login)
-# =====================================================
-# محتاج إعدادات [auth] في .streamlit/secrets.toml (شوف secrets.toml.example).
-# لو الإعدادات مش موجودة، زرار جوجل بيختفي والتطبيق بيشتغل عادي.
 
 def google_configured():
     if not (hasattr(st, "login") and hasattr(st, "user") and hasattr(st, "logout")):
-        return False  # نسخة Streamlit قديمة
+        return False
     try:
         auth = st.secrets.get("auth")
         needed = ("redirect_uri", "cookie_secret", "client_id",
@@ -2156,7 +2085,6 @@ def google_configured():
 
 
 def google_identity():
-    """بيانات حساب جوجل لو المستخدم عامل Sign in، وإلا None."""
     if not google_configured():
         return None
     try:
@@ -2178,10 +2106,6 @@ GOOGLE_ONLY_PREFIX = "!google-"
 
 
 def google_sign_in(identity):
-    """
-    بيدخّل صاحب حساب جوجل لو إيميله متسجل عندنا.
-    بيرجع: ("ok", "") | ("new", "") لو لازم يختار نوع الحساب | ("error", رسالة)
-    """
     if not identity["verified"]:
         return "error", "Your Google email address is not verified."
     user = one("SELECT * FROM users WHERE email=?", (identity["email"],))
@@ -2191,9 +2115,6 @@ def google_sign_in(identity):
         return "error", "Admin accounts can't sign in with Google. Use the Admin tab."
 
     if not str(user["password_hash"]).startswith(GOOGLE_ONLY_PREFIX):
-        # الحساب اتعمل بباسورد، والتسجيل مفيهوش تأكيد إيميل. بما إن جوجل أكد إن
-        # الإيميل بتاعك، بنلغي الباسورد القديم عشان لو حد سجّل بإيميلك قبلك
-        # ما يقدرش يدخل على حسابك. الأدمن يقدر يعمل باسورد جديد من صفحة Users.
         write("UPDATE users SET password_hash=? WHERE id=?",
               (GOOGLE_ONLY_PREFIX + secrets.token_hex(16), user["id"]))
 
@@ -2207,7 +2128,6 @@ def create_google_user(identity, role):
         return False
     if one("SELECT id FROM users WHERE email=?", (identity["email"],)):
         return False
-    # الباسورد هنا مش قابل للاستخدام (verify_password بترفضه)، فالدخول بجوجل بس
     user_id = write(
         """INSERT INTO users (name, email, password_hash, role,
            onboarding_complete, created_at) VALUES (?, ?, ?, ?, 0, ?)""",
@@ -2252,28 +2172,14 @@ def google_error_screen(message):
             st.logout()
 
 
-# =====================================================
-# 3C. WHATSAPP OTP  (الطالب بيدخل بكود بييجيله على واتساب)
-# =====================================================
-# حطه بعد قسم Google Sign-In (3B) وقبل قسم الـ Design.
-# محتاج: normalize_phone من patch الرقم (الخطوة 3)، و one / write / start_session / md / spacer.
-# زود في أول الملف:  import hmac, json, urllib.request, urllib.error
-#
-# متغيرات البيئة (Meta WhatsApp Cloud API):
-#   WA_TOKEN        توكن الـ API
-#   WA_PHONE_ID     Phone number ID بتاع رقم الواتساب بيزنس
-#   WA_TEMPLATE     اسم قالب Authentication المعتمد (مثلاً login_code)
-#   WA_LANG         كود لغة القالب (الافتراضي en_US)
-#   GCODE_OTP_SECRET  كلمة سر طويلة عشوائية لتشفير الأكواد
-#   GCODE_OTP_DEBUG=1 للتجربة بس: الكود بيتطبع في الترمنال بدل ما يتبعت (مش على الشاشة)
 
 OTP_LENGTH = 6
-OTP_TTL_SECONDS = 300          # الكود صالح 5 دقايق
-OTP_MAX_TRIES = 5              # محاولات غلط قبل ما الكود يبطل
-OTP_RESEND_SECONDS = 60        # الانتظار بين كودين
-OTP_MAX_PER_HOUR = 5           # أقصى عدد أكواد للرقم في الساعة
+OTP_TTL_SECONDS = 300
+OTP_MAX_TRIES = 5
+OTP_RESEND_SECONDS = 60
+OTP_MAX_PER_HOUR = 5
 OTP_SECRET = os.environ.get("GCODE_OTP_SECRET", "")
-WA_GRAPH_VERSION = "v21.0"     # راجع أحدث نسخة في وثائق Meta
+WA_GRAPH_VERSION = "v21.0"
 
 
 def init_otp_table():
@@ -2308,7 +2214,7 @@ def otp_debug():
 
 
 def otp_enabled():
-    return False   # تسجيل الدخول والتحقق بالواتساب متقفلين
+    return False
 
 
 def _otp_hash(phone, code):
@@ -2317,7 +2223,6 @@ def _otp_hash(phone, code):
 
 
 def send_whatsapp_code(phone, code):
-    """phone بصيغة 01012345678. بيرجع (True, "") أو (False, رسالة خطأ)."""
     if not whatsapp_configured():
         if otp_debug():
             print(f"[OTP DEBUG] {phone} -> {code}", flush=True)
@@ -2355,7 +2260,6 @@ def send_whatsapp_code(phone, code):
 
 
 def issue_otp(phone):
-    """بيولّد كود جديد ويبعته. بيرجع (ok, message)."""
     now = time.time()
     last = one("SELECT created_at FROM otp_codes WHERE phone=? ORDER BY id DESC LIMIT 1",
                (phone,))
@@ -2392,10 +2296,6 @@ def verify_otp(phone, code):
 
 
 def otp_challenge(phone, key):
-    """
-    واجهة الكود: زرار إرسال، وبعدها خانة الكود.
-    بترجع True لما الرقم ده يتأكد (وتفضل True طول الجلسة لنفس الرقم).
-    """
     ok_key, sent_key = f"otp_ok_{key}", f"otp_sent_{key}"
     if st.session_state.get(ok_key) == phone:
         return True
@@ -2429,7 +2329,6 @@ def otp_challenge(phone, key):
 
 
 def whatsapp_login_tab():
-    """تاب الدخول بالواتساب في شاشة الدخول."""
     spacer(15)
     if not otp_enabled():
         st.info("WhatsApp sign-in is not available yet. Use your email and password.")
@@ -2453,9 +2352,6 @@ def whatsapp_login_tab():
         st.rerun()
 
 
-# =====================================================
-# 4. DESIGN SYSTEM & CUSTOM CSS
-# =====================================================
 
 def load_design():
     md("""
@@ -2475,29 +2371,29 @@ def load_design():
     --font-display: 'Plus Jakarta Sans', 'Cairo', 'Inter', sans-serif;
     --font-body: 'Inter', 'Cairo', sans-serif;
 
-    /* ===== BUTTON TOKENS: عدّل هنا شكل/خط/لون كل البوتونات ===== */
-    --btn-radius: 14px;                 /* 999px = شكل كبسولة، 8px = زوايا خفيفة */
+    
+    --btn-radius: 14px;                 
     --btn-height: 48px;
     --btn-pad-x: 24px;
     --btn-font: 'Plus Jakarta Sans', 'Cairo', 'Inter', sans-serif;
     --btn-font-size: 14px;
     --btn-font-weight: 700;
     --btn-letter-spacing: 0.02em;
-    --btn-transform: none;              /* uppercase = حروف كبيرة */
-    --btn-text: #FFFFFF;                /* لون الخط */
+    --btn-transform: none;              
+    --btn-text: #FFFFFF;                
     --btn-text-hover: #FFFFFF;
     --btn-bg: linear-gradient(110deg, #7C3AED, #9F67FF);
     --btn-bg-hover: linear-gradient(110deg, #6D28D9, #8B5CF6);
     --btn-border: rgba(255, 255, 255, 0.14);
     --btn-border-hover: rgba(255, 255, 255, 0.30);
-    --btn-shadow: 0 0 0 0 transparent;   /* من غير شادو */
+    --btn-shadow: 0 0 0 0 transparent;   
     --btn-shadow-hover: 0 0 0 0 transparent;
 
-    /* ===== SIDEBAR TOKENS ===== */
+    
     --side-text: #B8AFCB;
     --side-hover-bg: rgba(255, 255, 255, 0.07);
-    --side-active-bg: linear-gradient(135deg, #7C3AED, #A78BFA);    /* أخضر: #34D399 */
-    --side-active-glow: rgba(124, 58, 237, 0.55);                   /* أخضر: rgba(52,211,153,0.5) */
+    --side-active-bg: linear-gradient(135deg, #7C3AED, #A78BFA);    
+    --side-active-glow: rgba(124, 58, 237, 0.55);                   
 }
 
 body, .stApp {
@@ -2517,7 +2413,7 @@ h1, h2, h3, h4, .main-heading, .section-heading, .metric-value, .brand-logo,
 .welcome-banner h2, .stApp [data-testid="stMetricValue"] {
     font-family: var(--font-display) !important;
 }
-/* أيقونات Streamlit الداخلية لازم تفضل بخطها الخاص */
+
 .stApp [data-testid="stIconMaterial"], .stApp .material-icons, .stApp .material-symbols-rounded {
     font-family: 'Material Symbols Rounded', 'Material Icons' !important;
 }
@@ -2666,7 +2562,7 @@ div[data-testid="stExpander"] { background: #171323; border: 1px solid var(--bor
 @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 .floating { animation: float 4s ease-in-out infinite; }
 
-/* ===== EXTRA ANIMATIONS ===== */
+
 .stApp { isolation: isolate; }
 
 @keyframes fadeUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
@@ -2680,7 +2576,7 @@ div[data-testid="stExpander"] { background: #171323; border: 1px solid var(--bor
 @keyframes glowText { 0%, 100% { text-shadow: 0 0 0 rgba(167,139,250,0); } 50% { text-shadow: 0 0 26px rgba(167,139,250,0.6); } }
 @keyframes shine { from { left: -80%; } to { left: 140%; } }
 
-/* خلفية فيها فقاعات متحركة */
+
 .stApp::before, .stApp::after {
     content: "";
     position: fixed;
@@ -2692,27 +2588,27 @@ div[data-testid="stExpander"] { background: #171323; border: 1px solid var(--bor
 .stApp::before { width: 460px; height: 460px; background: rgba(124,58,237,0.22); top: -120px; left: -100px; animation: drift 22s ease-in-out infinite; }
 .stApp::after { width: 380px; height: 380px; background: rgba(192,132,252,0.16); bottom: -120px; right: -80px; animation: drift 27s ease-in-out infinite reverse; }
 
-/* كروت وحاويات */
+
 div[data-testid="stVerticalBlockBorderWrapper"] { animation: fadeUp 0.5s ease both; transition: transform 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease; }
 div[data-testid="stVerticalBlockBorderWrapper"]:hover { transform: translateY(-3px); border-color: rgba(167,139,250,0.45); box-shadow: 0 12px 30px rgba(0,0,0,0.25); }
 div[data-testid="stMetric"] { animation: popIn 0.5s ease both; }
 .metric-value { animation: glowText 4s ease-in-out infinite; }
 
-/* بانر الترحيب */
+
 .welcome-banner { background-size: 200% 200%; animation: fadeIn 0.7s ease forwards, gradientMove 9s ease infinite; }
 
-/* تاجات وحالات */
+
 .tag { animation: popIn 0.4s ease both; transition: transform 0.2s ease, background 0.2s ease; }
 .tag:hover { transform: translateY(-2px) scale(1.05); background: rgba(139,92,246,0.3); }
 .status-open { animation: pulseGreen 2.2s ease-in-out infinite; }
 .status-pending { animation: pulseAmber 2.2s ease-in-out infinite; }
 
-/* السايدبار */
+
 section[data-testid="stSidebar"] .stButton { animation: slideInLeft 0.5s ease both; }
 .profile-card { animation: fadeUp 0.6s ease both; }
 .brand-logo span { animation: glowText 3s ease-in-out infinite; }
 
-/* الأزرار: لمعة عند الهوفر وضغطة */
+
 .stButton > button, .stFormSubmitButton > button { position: relative; overflow: hidden; }
 .stButton > button::after, .stFormSubmitButton > button::after {
     display: none;
@@ -2723,10 +2619,10 @@ section[data-testid="stSidebar"] .stButton { animation: slideInLeft 0.5s ease bo
 .stButton > button:hover::after, .stFormSubmitButton > button:hover::after { animation: shine 0.8s ease; }
 .stButton > button:active, .stFormSubmitButton > button:active { transform: scale(0.97); }
 
-/* شريط التقدم */
+
 div[data-testid="stProgress"] > div > div { background: linear-gradient(90deg, #7C3AED, #E9D5FF, #7C3AED); background-size: 200% 100%; animation: shimmerBar 2.5s linear infinite; }
 
-/* شاشة الدخول: اللوحة الجانبية */
+
 .hero-panel { position: relative; }
 .hero-panel > *:not(.orb) { position: relative; z-index: 1; animation: fadeUp 0.9s ease both; }
 .hero-panel > *:nth-child(4) { animation-delay: 0.1s; }
@@ -2739,14 +2635,14 @@ div[data-testid="stProgress"] > div > div { background: linear-gradient(90deg, #
 .orb3 { width: 120px; height: 120px; background: #6D28D9; top: 45%; right: 20%; animation: drift 11s ease-in-out infinite; }
 .shimmer-text { background: linear-gradient(90deg, #A78BFA, #F0ABFC, #C4B5FD, #A78BFA); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; animation: gradientMove 6s ease infinite; }
 
-/* عناصر بدل الإيموجي */
+
 .metric-accent { width: 34px; height: 4px; border-radius: 4px; margin-bottom: 18px; background: linear-gradient(90deg, #7C3AED, #C4B5FD); transition: width 0.35s ease; }
 .metric-card:hover .metric-accent { width: 72px; }
 .empty-ring { position: relative; width: 56px; height: 56px; margin: 0 auto 20px; border-radius: 50%; border: 2px solid rgba(167,139,250,0.55); animation: ringBreath 2.6s ease-in-out infinite; }
 .empty-ring::after { content: ""; position: absolute; inset: 16px; border-radius: 50%; background: linear-gradient(135deg, #7C3AED, #C4B5FD); }
 @keyframes ringBreath { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(167,139,250,0.35); } 50% { transform: scale(1.06); box-shadow: 0 0 0 12px rgba(167,139,250,0); } }
 
-/* ===== TYPOGRAPHY ===== */
+
 .stApp p, .stApp li { line-height: 1.65; }
 h3 { font-size: 1.3rem !important; font-weight: 700 !important; letter-spacing: -0.02em !important; }
 .main-heading { letter-spacing: -0.035em; font-weight: 800; }
@@ -2756,10 +2652,10 @@ h3 { font-size: 1.3rem !important; font-weight: 700 !important; letter-spacing: 
 .stButton > button, .stFormSubmitButton > button { letter-spacing: 0.01em; font-weight: 650; }
 .stApp [data-testid="stWidgetLabel"] p { font-size: 13px !important; font-weight: 600 !important; letter-spacing: 0.01em; }
 
-/* ===== UI POLISH: حقول الإدخال والأزرار ===== */
+
 .stApp [data-testid="stWidgetLabel"] p, .stApp label p { color: #D9D2EA !important; }
 
-/* مربعات الكتابة: خلفية داكنة + حدود ناعمة + توهج بنفسجي عند التركيز */
+
 div[data-baseweb="input"], div[data-baseweb="textarea"] {
     background: #1B1628 !important;
     border: 1px solid rgba(196,181,253,0.18) !important;
@@ -2787,7 +2683,7 @@ input:-webkit-autofill {
     -webkit-text-fill-color: #F8F7FC !important; caret-color: #F8F7FC;
 }
 
-/* عين إظهار الباسورد: من غير خلفية رمادية، وبنفسجي عند الهوفر */
+
 div[data-baseweb="input"] button {
     background: transparent !important; border: none !important; box-shadow: none !important;
     color: #A69DB8 !important; border-radius: 10px !important; margin-right: 6px;
@@ -2797,10 +2693,10 @@ div[data-baseweb="input"] button {
 div[data-baseweb="input"] button:hover { background: rgba(139,92,246,0.18) !important; color: #E9D5FF !important; transform: none; }
 div[data-baseweb="input"] button:focus-visible { outline: 2px solid #A78BFA; outline-offset: 1px; }
 div[data-baseweb="input"] button svg { width: 18px; height: 18px; fill: currentColor !important; color: inherit !important; }
-/* المتصفحات (Edge) بتحط عين تانية خاصة بيها، فبنخفيها عشان ما يبقاش في عينين */
+
 input[type="password"]::-ms-reveal, input[type="password"]::-ms-clear { display: none !important; }
 
-/* القوايم المنسدلة */
+
 .stSelectbox div[data-baseweb="select"] > div, .stMultiSelect div[data-baseweb="select"] > div {
     background: #1B1628 !important; border: 1px solid rgba(196,181,253,0.18) !important;
     border-radius: 12px !important; min-height: 46px;
@@ -2820,14 +2716,14 @@ div[data-baseweb="popover"] li { color: #E9E4F5 !important; background: transpar
 div[data-baseweb="popover"] li:hover, div[data-baseweb="popover"] li[aria-selected="true"] {
     background: rgba(139,92,246,0.22) !important; color: #FFFFFF !important;
 }
-/* تاجات الاختيار المتعدد (كانت حمرا) */
+
 span[data-baseweb="tag"] {
     background: rgba(139,92,246,0.22) !important; border: 1px solid rgba(167,139,250,0.35) !important;
     border-radius: 20px !important; color: #E9D5FF !important;
 }
 span[data-baseweb="tag"] span, span[data-baseweb="tag"] svg { color: #E9D5FF !important; fill: #E9D5FF !important; }
 
-/* الأزرار */
+
 .stButton > button, .stFormSubmitButton > button {
     min-height: 46px; border-radius: 12px;
     box-shadow: none;
@@ -2837,13 +2733,13 @@ span[data-baseweb="tag"] span, span[data-baseweb="tag"] svg { color: #E9D5FF !im
 }
 .stButton > button:focus-visible, .stFormSubmitButton > button:focus-visible { outline: 2px solid #C4B5FD; outline-offset: 2px; }
 
-/* كروت الفورم */
+
 div[data-testid="stForm"] {
     background: linear-gradient(145deg, rgba(37,29,55,0.7), rgba(22,17,34,0.7)) !important;
     border: 1px solid rgba(196,181,253,0.13) !important; border-radius: 18px !important; padding: 22px !important;
 }
 
-/* ===== الخط الأحمر: الشريط اللي فوق الصفحة وخط التابات ===== */
+
 [data-testid="stDecoration"] {
     background-image: linear-gradient(90deg, #6D28D9, #A78BFA, #E9D5FF, #A78BFA, #6D28D9) !important;
     background-size: 200% 100%; height: 3px !important; animation: shimmerBar 6s linear infinite;
@@ -2858,7 +2754,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: #8B5CF6; }
 ::-webkit-scrollbar-thumb { background: rgba(139,92,246,0.35); border-radius: 10px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(167,139,250,0.6); }
 
-/* ===== العمود الثابت: لوحة الدخول على الشمال، وكارت المعاينة في الـ wizard ===== */
+
 .sticky-marker { height: 0; }
 div[data-testid="stElementContainer"]:has(.sticky-marker),
 div.element-container:has(.sticky-marker) { display: none; }
@@ -2869,8 +2765,7 @@ div.element-container:has(.sticky-marker) { display: none; }
     }
 }
 
-/* ===== BUTTONS: شكل البوتون + الخط + اللون =====
-   كل الإعدادات في متغيرات :root فوق (--btn-*)، عدّلها من هناك ===== */
+
 .stButton > button, .stFormSubmitButton > button, .stDownloadButton > button {
     background: var(--btn-bg);
     border: 1px solid var(--btn-border);
@@ -2900,10 +2795,7 @@ div.element-container:has(.sticky-marker) { display: none; }
 }
 .stButton > button:active:not(:disabled), .stFormSubmitButton > button:active:not(:disabled) { transform: translateY(0) scale(0.98); }
 
-/* ===== حقول الكتابة: خلفية داكنة + نص أبيض على الـ input نفسه =====
-   قبل كده كنا بنعتمد على الـ wrapper بتاع الحقل عشان يديله الخلفية الداكنة.
-   لو شكل الـ HTML في نسختك مختلف، الـ wrapper بيفضل فاتح والنص الأبيض بيضيع.
-   فدلوقتي الـ input نفسه بياخد خلفيته الداكنة بنفسه، ومش بيعتمد على أي حاجة تانية. ===== */
+
 :root, .stApp { color-scheme: dark; }
 .stApp input[type="text"], .stApp input[type="password"], .stApp input[type="email"],
 .stApp input[type="number"], .stApp input[type="search"], .stApp input:not([type]),
@@ -2919,9 +2811,9 @@ div.element-container:has(.sticky-marker) { display: none; }
 .stApp input[type="number"]:focus, .stApp input[type="search"]:focus, .stApp input:not([type]):focus,
 .stApp textarea:focus { background-color: #201A31 !important; }
 .stApp input:disabled, .stApp textarea:disabled { -webkit-text-fill-color: #A69DB8 !important; color: #A69DB8 !important; }
-/* الـ wrapper اللي حوالين الحقل (لحد مستويين) يبقى داكن برضه، عشان ما يظهرش إطار فاتح */
 
-/* ===== شيل الإطار الأحمر اللي بيظهر لما تدوس على أي بوتون ===== */
+
+
 .stButton > button:focus, .stButton > button:focus:not(:active),
 .stFormSubmitButton > button:focus, .stFormSubmitButton > button:focus:not(:active),
 .stDownloadButton > button:focus, .stDownloadButton > button:focus:not(:active) {
@@ -2945,7 +2837,7 @@ div.element-container:has(.sticky-marker) { display: none; }
     color: var(--btn-text) !important;
 }
 
-/* ===== SIDEBAR: أيقونة + اسم الصفحة، وزرار بيطويها لشريط رفيع ===== */
+
 [class*="st-key-side_panel"] { padding: 4px 0; }
 .side-brand { display: flex; align-items: center; gap: 12px; padding: 4px 6px 16px; }
 .side-logo { width: 44px; height: 44px; flex: none; border-radius: 14px; display: flex; align-items: center; justify-content: center;
@@ -2983,7 +2875,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button:ac
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button p,
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button [data-testid="stIconMaterial"] { color: #FFFFFF !important; }
 
-/* الشريط الرفيع (بعد ما تدوس Collapse menu) */
+
 section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) { width: 96px !important; min-width: 96px !important; max-width: 96px !important; }
 [class*="st-key-side_panel__mini"] .side-brand-text, [class*="st-key-side_panel__mini"] .side-user-text { display: none; }
 [class*="st-key-side_panel__mini"] .side-brand, [class*="st-key-side_panel__mini"] .side-user { justify-content: center; padding-left: 0; padding-right: 0; }
@@ -2992,7 +2884,7 @@ section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-
 section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-key-nav_"][class] button p { font-size: 0 !important; line-height: 0 !important; }
 section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-key-nav_"][class] button [data-testid="stIconMaterial"] { font-size: 24px !important; margin: 0 !important; }
 
-/* ===== صور وفيديو وبلاي ليست ===== */
+
 [data-testid="stImage"] { overflow: hidden; border-radius: 12px; }
 [data-testid="stImage"] img { border-radius: 12px; transition: transform 0.7s ease; }
 [data-testid="stImage"]:hover img { transform: scale(1.06); }
@@ -3008,7 +2900,7 @@ section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-
 [class*="st-key-plrow_"]:hover { background: rgba(255,255,255,0.04); transform: translateX(3px); }
 [class*="st-key-plrow_"][class*="__on"] { background: rgba(139,92,246,0.14); border-color: rgba(167,139,250,0.4); }
 
-/* صورة غلاف البلاي ليست: أول حاجة في الصفحة */
+
 .pl-banner { position: relative; display: flex; align-items: flex-end; border-radius: 22px; overflow: hidden;
     background-size: cover; background-position: center; border: 1px solid var(--border);
     box-shadow: 0 18px 50px rgba(0,0,0,0.4); animation: fadeUp 0.6s ease both; transition: background-size 1.4s ease; }
@@ -3020,7 +2912,7 @@ section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-
 .pl-banner-sub { color: #D9D2EA; font-size: 14px; margin-top: 6px; }
 .pl-banner-chips { margin-top: 12px; }
 
-/* البلاي ليست المقفولة */
+
 .lock-card { text-align: center; padding: 34px 24px 28px; border-radius: 20px; margin-bottom: 14px; animation: fadeUp 0.5s ease both;
     background: linear-gradient(145deg, rgba(37,29,55,0.95), rgba(22,17,34,0.95)); border: 1px solid var(--border); }
 .lock-icon { width: 46px; height: 36px; border-radius: 10px; margin: 24px auto 0; position: relative;
@@ -3032,7 +2924,7 @@ section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-
 .lock-badge { display: inline-block; font-size: 11px; color: #C4B5FD; background: rgba(139,92,246,0.14);
     border: 1px solid rgba(139,92,246,0.3); border-radius: 30px; padding: 5px 12px; }
 
-/* مساحات الإعلانات */
+
 .ad-slot { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center;
     border: 2px dashed rgba(167,139,250,0.35); border-radius: 18px; background: rgba(139,92,246,0.06); color: var(--muted); }
 .ad-slot b { display: block; color: #E9D5FF; font-size: 15px; margin-bottom: 4px; }
@@ -3045,7 +2937,7 @@ section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-
 .hero-dots i { width: 8px; height: 8px; border-radius: 50%; background: rgba(196,181,253,0.3); transition: all 0.3s ease; }
 .hero-dots i.on { width: 26px; border-radius: 8px; background: linear-gradient(90deg, #7C3AED, #C4B5FD); }
 
-/* ===== حركة أكتر في كل الصفحات ===== */
+
 @keyframes pageIn { from { opacity: 0; transform: translateY(26px) scale(0.985); } to { opacity: 1; transform: none; } }
 .block-container > [data-testid="stVerticalBlock"] > div { animation: pageIn 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .block-container > [data-testid="stVerticalBlock"] > div:nth-child(2) { animation-delay: 0.05s; }
@@ -3071,17 +2963,17 @@ div[data-testid="stExpander"] { transition: border-color 0.3s ease, box-shadow 0
 div[data-testid="stExpander"]:hover { border-color: rgba(167,139,250,0.4); box-shadow: 0 8px 24px rgba(0,0,0,0.25); }
 .stTabs [data-baseweb="tab-panel"] { animation: fadeUp 0.5s ease both; }
 
-/* عدّاد الأرقام في كروت الإحصائيات */
+
 @property --num { syntax: '<integer>'; initial-value: 0; inherits: false; }
 .count-up { --num: var(--n); counter-reset: num var(--num); animation: countUp 1.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .count-up::after { content: counter(num); }
 @keyframes countUp { from { --num: 0; } to { --num: var(--n); } }
 
-/* iframe تأثير المايه: موجود بس مش باين */
+
 [data-testid="stElementContainer"]:has(iframe[height="1"]), .element-container:has(iframe[height="1"]) {
     position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; pointer-events: none; margin: 0; }
 
-/* لو الجهاز مظبوط على تقليل الحركة */
+
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
 }
@@ -3089,9 +2981,6 @@ div[data-testid="stExpander"]:hover { border-color: rgba(167,139,250,0.4); box-s
 """)
 
 
-# =====================================================
-# 5. REUSABLE UI COMPONENTS
-# =====================================================
 
 def brand():
     md("""
@@ -3103,7 +2992,6 @@ def brand():
 
 
 def progress_bar(value, text=""):
-    """شريط تقدم بتصميم المنصة (بديل st.progress اللي كان بيطلع الكلام على خلفية متدرجة)."""
     try:
         v = max(0.0, min(float(value), 1.0))
     except (TypeError, ValueError):
@@ -3128,7 +3016,6 @@ def section_title(title):
 
 
 def section_header(title, target=None, key=None):
-    """عنوان قسم مع رابط 'See all' بيفتح صفحة تانية."""
     if not target:
         section_title(title)
         return
@@ -3219,7 +3106,7 @@ def load_layout_css():
     --side-active-glow: rgba(124, 58, 237, 0.35);
 }
 
-/* سايدبار زجاجي عايم */
+
 section[data-testid="stSidebar"] { background: transparent !important; border-right: none !important; }
 section[data-testid="stSidebar"] > div { background: transparent !important; }
 [data-testid="stSidebarContent"] {
@@ -3240,7 +3127,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button:ac
     backdrop-filter: blur(10px);
 }
 
-/* الشريط العلوي: البحث + كارت المستخدم */
+
 [class*="st-key-topbar"] {
     background: rgba(33,24,52,0.55); border: 1px solid var(--border);
     border-radius: 22px; padding: 8px 14px; margin-bottom: 16px;
@@ -3250,7 +3137,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button:ac
 [class*="st-key-topbar"] div[data-baseweb="input"] { border-radius: 999px !important; }
 .top-user { display: flex; align-items: center; gap: 10px; justify-content: flex-end; }
 
-/* لوحة المحتوى */
+
 [class*="st-key-content_panel"] {
     background: linear-gradient(160deg, rgba(139,92,246,0.10), rgba(23,19,35,0.55));
     border: 1px solid var(--border); border-radius: 28px;
@@ -3267,7 +3154,7 @@ load_layout_css()
 def load_layout_css_v2():
     md("""
 <style>
-/* أساسيات الأفاتار والبروفايل (كانت بتتحمّل في شاشة الـ onboarding بس) */
+
 .ob-head { display: flex; gap: 14px; align-items: center; }
 .ob-avatar { width: 56px; height: 56px; border-radius: 16px; flex: none; display: flex; align-items: center; justify-content: center;
     font-family: var(--font-display); font-weight: 800; font-size: 20px; color: white; background: linear-gradient(135deg, #7C3AED, #C084FC); }
@@ -3275,7 +3162,7 @@ def load_layout_css_v2():
 .ob-sub { color: #C4B5FD; font-size: 13px; margin-top: 2px; }
 .ob-text { color: #D9D2EA; font-size: 13px; line-height: 1.7; }
 
-/* ===== السايدبار الزجاجي v2 ===== */
+
 [data-testid="stSidebarContent"] {
     background:
         radial-gradient(120% 55% at 0% 0%, rgba(167,139,250,0.30), transparent 58%),
@@ -3310,7 +3197,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button [d
 .side-meter > div { height: 100%; border-radius: 6px; background: linear-gradient(90deg, #7C3AED, #E9D5FF); }
 [class*="st-key-side_panel__mini"] .side-card { display: none; }
 
-/* ===== الشريط العلوي v2 ===== */
+
 [class*="st-key-topbar"] {
     min-height: 68px; padding: 10px 18px; border-radius: 24px; border: 1px solid transparent;
     background:
@@ -3351,7 +3238,7 @@ load_layout_css_v2()
 def load_layout_css_v3():
     md("""
 <style>
-/* ===== سايدبار أكبر ===== */
+
 section[data-testid="stSidebar"]:not(:has([class*="st-key-side_panel__mini"])) {
     width: 350px !important; min-width: 350px !important; max-width: 350px !important;
 }
@@ -3370,13 +3257,13 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button [data-test
 .side-card-row { font-size: 14px; }
 .side-meter { height: 8px; margin-top: 12px; }
 
-/* ===== ويلكم باك أصغر ===== */
+
 .welcome-banner { padding: 16px 24px !important; border-radius: 18px !important; margin-bottom: 16px !important; }
 .welcome-banner h2 { font-size: 20px !important; margin: 0 0 4px !important; }
 .welcome-banner p { font-size: 13px !important; margin: 0 !important; }
 .welcome-banner::after { width: 150px; height: 150px; top: -70px; }
 
-/* الشريط العلوي أنحف بعد ما البحث اتشال */
+
 [class*="st-key-topbar"] { min-height: 64px; }
 </style>
 """)
@@ -3388,13 +3275,13 @@ load_layout_css_v3()
 def load_layout_css_v4():
     md("""
 <style>
-/* شيل Deploy وهيدر ستريمليت، وخلي كل حاجة تبدأ من نفس الخط */
+
 [data-testid="stAppDeployButton"], [data-testid="stDeployButton"], .stDeployButton { display: none !important; }
 header[data-testid="stHeader"] { background: transparent !important; }
 .stMainBlockContainer, .block-container { padding-top: 3rem !important; }
 [data-testid="stSidebarContent"] { margin-top: 14px; margin-bottom: 14px; height: calc(100vh - 28px) !important; }
 
-/* سايدبار أصغر */
+
 section[data-testid="stSidebar"]:not(:has([class*="st-key-side_panel__mini"])) {
     width: 240px !important; min-width: 240px !important; max-width: 240px !important;
 }
@@ -3411,7 +3298,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button [data-test
 .side-card-row { font-size: 13px; }
 .side-meter { height: 6px; margin-top: 10px; }
 
-/* أزرار القايمة: الأيقونة والكلام على الشمال */
+
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button,
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button > div { justify-content: flex-start !important; text-align: left !important; }
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button [data-testid="stMarkdownContainer"],
@@ -3419,12 +3306,12 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button p { text-a
 section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-key-nav_"][class] button,
 section[data-testid="stSidebar"] [class*="st-key-side_panel__mini"] [class*="st-key-nav_"][class] button > div { justify-content: center !important; }
 
-/* الشريط العلوي */
+
 [class*="st-key-topbar"] { min-height: 60px; padding: 6px 16px; border-radius: 20px; margin-bottom: 14px; }
 .tb-title b { font-size: 19px; }
 .top-user { padding: 5px 6px 5px 14px; }
 
-/* لو الجهاز مقفّل الحركة، السبلاش مبتتعرضش عشان ما تفضلش فوق الصفحة */
+
 @media (prefers-reduced-motion: reduce) { .splash { display: none !important; } }
 </style>
 """)
@@ -3437,7 +3324,7 @@ def load_layout_css_v5():
     md("""
 <style>
 
-/* ===== سايدبار بروفيشنال: أيقونات في مربعات ===== */
+
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button { min-height: 52px; padding: 0 12px; gap: 14px; }
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button [data-testid="stIconMaterial"] {
     width: 36px; height: 36px; flex: none; display: flex; align-items: center; justify-content: center;
@@ -3451,7 +3338,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_logout"] button p { color: 
 section[data-testid="stSidebar"] [class*="st-key-nav_logout"] button [data-testid="stIconMaterial"] { background: rgba(239,68,68,0.14); color: #FCA5A5 !important; }
 .side-brand { border-bottom: 1px solid rgba(196,181,253,0.12); margin-bottom: 4px; }
 
-/* ===== الشريط العلوي: من غير دايرة ولا كبسولة ===== */
+
 .top-user { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 0; background: none; border: none; text-align: right; }
 .top-user .side-user-name { font-size: 14px; font-weight: 700; line-height: 1.2; }
 .top-role { padding: 0 !important; background: none !important; color: var(--muted) !important; font-size: 12px !important; font-weight: 600; letter-spacing: 0.02em; }
@@ -3462,13 +3349,13 @@ section[data-testid="stSidebar"] [class*="st-key-nav_logout"] button [data-testi
 [class*="st-key-top_theme"] button p { font-size: 0 !important; }
 [class*="st-key-top_theme"] button [data-testid="stIconMaterial"] { font-size: 21px !important; color: #E9D5FF !important; }
 
-/* ===== مكان الإعلان الفاضي: كارت ناعم بدل الخط المنقط ===== */
+
 .ad-slot { border: 1px solid rgba(196,181,253,0.16) !important; border-style: solid !important;
     background: linear-gradient(145deg, rgba(139,92,246,0.12), rgba(139,92,246,0.03)) !important; border-radius: 20px; }
 .ad-slot b { font-size: 14px; color: #E9D5FF; }
 .ad-slot span { font-size: 10px; letter-spacing: 2.4px; opacity: 0.8; }
 
-/* ===== تحسينات عامة للصفحات ===== */
+
 .main-heading { font-size: 28px; }
 .glass-card, .metric-card { border-radius: 20px; }
 .metric-card { min-height: 118px; }
@@ -3488,7 +3375,7 @@ load_layout_css_v5()
 def load_performance_css():
     md("""
 <style>
-/* تخفيف التأثيرات التقيلة (blur / ظلال متحركة / خلفيات بتتحرك) */
+
 .stApp::before, .stApp::after, .orb { display: none !important; }
 .metric-value, .brand-logo span, div[data-testid="stProgress"] > div > div, [data-testid="stDecoration"] { animation: none !important; }
 [data-testid="stSidebarContent"], [class*="st-key-topbar"] {
@@ -3498,7 +3385,7 @@ def load_performance_css():
     background: linear-gradient(180deg, #2A1B4D 0%, #130F20 100%) !important;
 }
 
-/* الشريط العلوي */
+
 [class*="st-key-topbar"] { padding: 10px 22px !important; min-height: 64px; }
 [class*="st-key-topbar"] [data-testid="stHorizontalBlock"] { align-items: center; }
 .top-user { align-items: flex-end; }
@@ -3512,7 +3399,7 @@ load_performance_css()
 def load_fixes_css():
     md("""
 <style>
-/* ===== شريط التقدم الجديد ===== */
+
 .gp { margin: 4px 0 16px; }
 .gp-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 8px; }
 .gp-text { font-size: 13px; font-weight: 600; color: var(--muted); }
@@ -3522,7 +3409,7 @@ def load_fixes_css():
     transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .gp-fill.done { background: linear-gradient(90deg, #16A34A, #4ADE80); }
 
-/* ===== الشريط العلوي: الاسم والصورة على خط واحد ومتوسّطين ===== */
+
 [class*="st-key-topbar"] [data-testid="stMarkdownContainer"] { margin: 0 !important; }
 [class*="st-key-topbar"] [data-testid="stMarkdownContainer"] p { margin: 0 !important; }
 .top-user { display: flex !important; flex-direction: row !important; align-items: center !important;
@@ -3538,7 +3425,7 @@ def load_fixes_css():
 .top-avatar::after { right: 0 !important; bottom: 0 !important; border-color: var(--background) !important; }
 .top-avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: block; }
 
-/* ===== كارت بروفايل الدكتور ===== */
+
 .doc-card { margin-bottom: 8px; }
 .doc-profile { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
 .doc-photo { flex: none; overflow: hidden; display: flex; align-items: center; justify-content: center;
@@ -3558,12 +3445,12 @@ def load_fixes_css():
 .doc-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
 .doc-gallery img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 14px; border: 1px solid var(--border); display: block; }
 
-/* ===== حماية الصور والفيديو من السحب والحفظ ===== */
+
 img, video { -webkit-user-drag: none; }
 [data-testid="stImage"] img, .doc-photo img, .doc-gallery img, .side-logo img, .top-avatar img, .login-logo { pointer-events: none; -webkit-user-select: none; user-select: none; }
 [data-testid="stImage"], .pl-banner, .doc-gallery, .doc-photo { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 
-/* ===== تخفيف الأداء: أنيميشن بتتكرر للأبد وبتعمل repaint، وأنيميشن السكرول على كل الكروت ===== */
+
 .status-open, .status-pending, .stFormSubmitButton > button, .metric-value, .ad-slot b, .side-logo, .side-logo::after,
 .welcome-banner::before, .welcome-banner::after, .thumb-ph::before, .ad-slot::after, .hero-panel::before, .hero-panel::after { animation: none !important; }
 div[data-testid="stVerticalBlockBorderWrapper"], .glass-card, .metric-card { animation: none !important; animation-timeline: auto !important; }
@@ -3579,7 +3466,7 @@ def _stagger(selector, n, step, start=0.0):
 
 MOTION_BASE = """
 <style>
-/* ===== حركة خفيفة: transform + opacity بس (GPU) عشان المنصة تفضل سريعة ===== */
+
 @keyframes mFadeUp { from { opacity: 0; transform: translate3d(0, 18px, 0); } to { opacity: 1; transform: none; } }
 @keyframes mSlideIn { from { opacity: 0; transform: translate3d(-16px, 0, 0); } to { opacity: 1; transform: none; } }
 @keyframes mPop { 0% { opacity: 0; transform: scale(0.85); } 70% { transform: scale(1.04); } 100% { opacity: 1; transform: scale(1); } }
@@ -3590,7 +3477,7 @@ MOTION_BASE = """
 @keyframes mGrow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes mReveal { from { opacity: 0; transform: translate3d(0, 34px, 0) scale(0.97); } to { opacity: 1; transform: none; } }
 
-/* دخول الصفحة والعناصر بالتتابع */
+
 .block-container > [data-testid="stVerticalBlock"] > div:not([class*="st-key-top_menu"]):not([class*="st-key-lang_switch"]),
 [class*="st-key-content_panel"] > div { animation: mFadeUp 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards !important; }
 div[data-testid="stColumn"] { animation: mFadeUp 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) backwards !important; }
@@ -3602,35 +3489,35 @@ div[data-testid="stVerticalBlockBorderWrapper"] { animation: mFadeUp 0.45s ease 
 div[data-testid="stVerticalBlockBorderWrapper"]:hover { transform: translate3d(0, -3px, 0); }
 .section-heading::after { transform-origin: left; animation: mGrow 0.8s ease backwards !important; }
 
-/* ظهور الكروت مع السكرول (المتصفحات اللي بتدعمه: Chrome / Edge) */
+
 @supports (animation-timeline: view()) {
     div[data-testid="stVerticalBlockBorderWrapper"], .glass-card, .metric-card {
         animation: mReveal linear both !important; animation-timeline: view() !important; animation-range: entry 0% entry 40% !important; }
 }
 
-/* بانر الترحيب: لمعة بتعدّي عليه */
+
 .welcome-banner { animation: mFadeUp 0.6s ease backwards !important; }
 .welcome-banner::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 22%; pointer-events: none;
     background: linear-gradient(100deg, transparent, rgba(255,255,255,0.20), transparent); animation: mSweep 5.5s ease-in-out infinite; }
 
-/* اللوجو */
+
 .side-logo { position: relative; animation: mFloat 4s ease-in-out infinite; }
 .side-logo img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; display: block; }
 .side-logo::after { content: ""; position: absolute; inset: 0; border-radius: inherit; border: 2px solid rgba(196,181,253,0.7); pointer-events: none; animation: mRing 2.8s ease-out infinite; }
 .login-logo { width: 76px; height: 76px; border-radius: 22px; display: block; box-shadow: 0 14px 36px rgba(124,58,237,0.5); animation: mFloat 4.5s ease-in-out infinite; }
 
-/* صورة الأكونت: حلقة بتلف */
+
 .top-avatar::before { content: ""; position: absolute; inset: -5px; border-radius: 50%; pointer-events: none;
     background: conic-gradient(from 0deg, #7C3AED, #E9D5FF 35%, transparent 60%, #7C3AED);
     -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
     mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
     animation: mSpin 4s linear infinite; }
 
-/* حالات */
+
 .status-open { animation: pulseGreen 2.4s ease-in-out infinite; }
 .status-pending { animation: pulseAmber 2.4s ease-in-out infinite; }
 
-/* حركة عند الوقوف على العناصر */
+
 .pl-banner, .pay-box, .loc-line { animation: mFadeUp 0.5s ease backwards; }
 .stButton > button { transition: transform 0.2s ease, box-shadow 0.25s ease, background 0.25s ease; }
 .stButton > button:active:not(:disabled) { transform: scale(0.96) !important; }
@@ -3641,13 +3528,13 @@ div[data-testid="stVerticalBlockBorderWrapper"]:hover { transform: translate3d(0
 @keyframes mBob { 0%, 100% { transform: translate3d(0, 0, 0) rotate(0); } 50% { transform: translate3d(0, -10px, 0) rotate(5deg); } }
 @keyframes mGlow { 0%, 100% { box-shadow: 0 6px 18px rgba(124,58,237,0.32), 0 0 0 0 rgba(167,139,250,0.45); } 50% { box-shadow: 0 6px 18px rgba(124,58,237,0.32), 0 0 0 9px rgba(167,139,250,0); } }
 
-/* شريط تحميل رفيع فوق الصفحة وقت ما بتشتغل، ومن غير تعتيم العناصر القديمة */
+
 .stApp[data-test-script-state="running"] header[data-testid="stHeader"]::after { content: ""; position: fixed; top: 0; left: 0; width: 100%; height: 3px; z-index: 1000001;
     background: linear-gradient(90deg, transparent, #A78BFA, #E9D5FF, transparent); animation: mLoad 1s linear infinite; }
 [data-testid="stStatusWidget"] { display: none !important; }
 [data-stale="true"] { opacity: 0.9 !important; transition: opacity 0.2s ease; }
 
-/* تنبيهات وجداول وأزرار */
+
 div[data-testid="stAlert"] { animation: mSlideIn 0.4s ease backwards !important; }
 [data-testid="stDataFrame"] { animation: mFadeUp 0.5s ease backwards; }
 .stFormSubmitButton > button { animation: mGlow 2.8s ease-in-out infinite; }
@@ -3658,7 +3545,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button:hover:not(
 .pay-box { border-left: 3px solid #4ADE80; }
 .glass-card:hover, .metric-card:hover { transform: translate3d(0, -4px, 0); }
 
-/* حركة إضافية */
+
 @keyframes mShimmer { from { transform: translate3d(-100%, 0, 0); } to { transform: translate3d(100%, 0, 0); } }
 @keyframes mFadeIn { from { opacity: 0; } to { opacity: 1; } }
 .thumb-ph { position: relative; overflow: hidden; }
@@ -3711,7 +3598,7 @@ LIGHT_CSS = """
 .stApp [data-testid="stWidgetLabel"] p, .stApp label p { color: #3F3A57 !important; }
 .stApp [data-testid="stCaptionContainer"] { color: #6B6585 !important; }
 
-/* الكروت والأسطح */
+
 .glass-card, .metric-card, .profile-card, .ob-preview, .lock-card, [class*="st-key-ob_pane_"], [class*="st-key-ob_tr_"],
 div[data-testid="stForm"], div[data-testid="stExpander"], div[data-testid="stMetric"], div[data-testid="stVerticalBlockBorderWrapper"] {
     background: #FFFFFF !important; border-color: rgba(109,40,217,0.14) !important; box-shadow: 0 8px 26px rgba(76,29,149,0.08) !important; }
@@ -3719,7 +3606,7 @@ div[data-testid="stForm"], div[data-testid="stExpander"], div[data-testid="stMet
 .ad-slot b { color: #5B21B6; }
 .thumb-ph { background: linear-gradient(135deg, #DDD6FE, #C4B5FD); }
 
-/* الحقول */
+
 .stApp input[type], .stApp textarea { background-color: #FFFFFF !important; color: #1E1B2E !important; -webkit-text-fill-color: #1E1B2E !important; caret-color: #6D28D9 !important; }
 body .stApp div[data-baseweb="base-input"][class], body .stApp div[data-baseweb="input"][class], body .stApp div[data-baseweb="textarea"][class],
 body .stApp div[data-baseweb="input"] > div[class] { background-color: #FFFFFF !important; }
@@ -3734,7 +3621,7 @@ span[data-baseweb="tag"], span[data-baseweb="tag"] span { color: #5B21B6 !import
 .stTabs [data-baseweb="tab-list"] { background: rgba(109,40,217,0.05); }
 [data-testid="stDataFrame"] { filter: invert(0.93) hue-rotate(180deg); }
 
-/* السايدبار والشريط واللوحة */
+
 [data-testid="stSidebarContent"] { background: linear-gradient(180deg, rgba(255,255,255,0.94), rgba(237,233,254,0.90)) !important;
     box-shadow: inset 0 0 0 1px rgba(109,40,217,0.14), 0 18px 50px rgba(76,29,149,0.14) !important; }
 section[data-testid="stSidebar"] * { color: #1E1B2E; }
@@ -3759,7 +3646,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_logout"] button p, section[
 
 DARK_FIELDS_CSS = """
 <style>
-/* حقول الكتابة (الوضع الغامق): سطح واحد غامق، من غير إطار أبيض ولا شادو */
+
 .stApp div[data-baseweb="input"], .stApp div[data-baseweb="textarea"], .stApp div[data-baseweb="base-input"],
 .stApp div[data-baseweb="input"] > div, .stApp div[data-baseweb="textarea"] > div,
 .stApp div[data-testid="stTextInputRootElement"], .stApp div[data-testid="stNumberInputContainer"] {
@@ -3771,7 +3658,7 @@ DARK_FIELDS_CSS = """
     background: transparent !important; background-color: transparent !important; box-shadow: none !important; border-radius: 0 !important; }
 .stApp div[data-baseweb="input"]:focus-within, .stApp div[data-baseweb="textarea"]:focus-within {
     border-color: #A78BFA !important; box-shadow: 0 0 0 1px #A78BFA !important; }
-/* التابات: الغير مختارة تبان بلون فاتح مش باهت */
+
 .stApp .stTabs [data-baseweb="tab"] { color: #A69DB8 !important; }
 .stApp .stTabs [data-baseweb="tab"] p { color: inherit !important; }
 .stApp .stTabs [aria-selected="true"] { color: #FFFFFF !important; }
@@ -3784,7 +3671,7 @@ UI2_CSS = """
 @keyframes heartBeat { 0% { transform: scale(0.3); } 45% { transform: scale(1.32); } 70% { transform: scale(0.92); } 100% { transform: scale(1); } }
 @keyframes heartRing { from { box-shadow: 0 0 0 0 rgba(255,45,111,0.55); } to { box-shadow: 0 0 0 14px rgba(255,45,111,0); } }
 
-/* ===== القلب على كروت البلاي ليست: دايرة زجاجية بقلب مرسوم، والمحفوظ أبيض بقلب متدرّج ===== */
+
 html body .stApp [class*="st-key-plcard_"] { position: relative; }
 html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] { position: absolute !important; top: 12px; right: 12px; width: 44px !important; z-index: 8; }
 html body .stApp [class*="st-key-plcard_"]:has([class*="st-key-fav_"]) [class*="_pl_"]::after { display: none !important; }
@@ -3806,7 +3693,7 @@ html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"][class*="__on"]
     background: linear-gradient(145deg, #FF7A93, #FF2D6F 58%, #D6196B) !important; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat;
     animation: heartBeat 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both !important; }
 
-/* ===== كارت الأوف لاين: كبسولة بقلب مرسوم ===== */
+
 html body .stApp [class*="st-key-fav_off_"] { width: auto !important; }
 html body .stApp [class*="st-key-fav_off_"] button { position: relative !important; width: auto !important; min-height: 42px !important; padding: 0 20px 0 44px !important; border-radius: 999px !important;
     background: transparent !important; border: 1px solid rgba(255,45,111,0.42) !important; box-shadow: none !important; overflow: hidden; transition: background 0.2s ease, border-color 0.2s ease; }
@@ -3820,7 +3707,7 @@ html body .stApp [class*="st-key-fav_off_"][class*="__on"] button, html body .st
 html body .stApp [class*="st-key-fav_off_"][class*="__on"] button p { color: #FFFFFF !important; }
 html body .stApp [class*="st-key-fav_off_"][class*="__on"] button::after { background: #FFFFFF !important; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z' fill='black'/%3E%3C/svg%3E") center / contain no-repeat; animation: heartBeat 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.2) both !important; }
 
-/* القلب من غير خلفية: قلب بس، بظل خفيف عشان يبان على أي صورة */
+
 html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button { background: transparent !important; border: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
     filter: drop-shadow(0 1px 3px rgba(0,0,0,0.75)) drop-shadow(0 0 8px rgba(0,0,0,0.35)); }
 html body .stApp [class*="st-key-plcard_"] [class*="st-key-fav_"] button::after { width: 28px !important; height: 28px !important; }
@@ -3831,7 +3718,7 @@ html body .stApp [class*="st-key-fav_off_"][class*="__on"] button, html body .st
 html body .stApp [class*="st-key-fav_off_"][class*="__on"] button p { color: #FF4D7E !important; }
 html body .stApp [class*="st-key-fav_off_"][class*="__on"] button::after { background: linear-gradient(145deg, #FF7A93, #FF2D6F 58%, #D6196B) !important; }
 
-/* ===== هيرو الداشبورد ===== */
+
 .dh { position: relative; overflow: hidden; display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.5fr); gap: 20px; align-items: center; padding: 16px 22px; margin-bottom: 12px;
     border-radius: 20px; border: 1px solid rgba(255,255,255,0.12); background: radial-gradient(120% 150% at 0% 0%, #6D28D9 0%, #4C1D95 46%, #2A1065 100%); }
 .dh::before, .dh::after { content: ""; position: absolute; border-radius: 50%; border: 1px solid rgba(255,255,255,0.13); pointer-events: none; }
@@ -3847,10 +3734,10 @@ html body .stApp [class*="st-key-fav_off_"][class*="__on"] button::after { backg
 .dh-v { display: block; margin-top: 3px; font: 800 18px/1.15 'Sora', 'Inter', sans-serif; color: #FFFFFF; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 900px) { .dh { grid-template-columns: 1fr; padding: 16px; } .dh-stats { grid-template-columns: 1fr 1fr; } }
 
-/* عناوين الأقسام */
+
 html body .stApp .section-heading { display: flex; align-items: center; gap: 11px; font-family: 'Sora', 'Inter', 'Cairo', sans-serif !important; font-size: 19px !important; font-weight: 700 !important; letter-spacing: -0.02em !important; }
 html body .stApp .section-heading::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: linear-gradient(135deg, #8B5CF6, #E879F9); box-shadow: 0 0 0 4px rgba(139,92,246,0.18); }
-/* ===== صفحة التدريبات ===== */
+
 .tp-bar { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 2px 0 14px; font-size: 13.5px; opacity: 0.9; }
 .tp-bar b { margin-right: 7px; font: 800 18px 'Sora', 'Inter', sans-serif; }
 .tp-count { margin: 4px 0 12px; font-size: 13px; opacity: 0.7; }
@@ -3872,7 +3759,7 @@ html body .stApp [class*="st-key-tcard_"]:has(.tc-feat) { border-color: rgba(232
 .tc-price { text-align: right; }
 .tc-price b { display: block; font: 800 26px/1.1 'Sora', 'Inter', sans-serif; letter-spacing: -0.02em; }
 .tc-price span { font-size: 12px; opacity: 0.6; }
-/* ===== صفحة الدرس والموارد ===== */
+
 .ls-meta { margin-top: 14px; font-size: 12.5px; opacity: 0.65; }
 .ls-title { margin: 4px 0 14px; font: 800 24px/1.25 'Sora', 'Inter', 'Cairo', sans-serif; letter-spacing: -0.02em; }
 .ls-next { margin-top: 10px; font-size: 13px; opacity: 0.8; }
@@ -3885,7 +3772,7 @@ html body .stApp [class*="st-key-res_"] { padding: 14px 16px; margin-top: 6px; b
 .res-info span { font-size: 12.5px; opacity: 0.65; }
 .pdf-chip { margin-left: 8px; padding: 1px 6px; border: 1px solid rgba(255,77,126,0.55); border-radius: 6px; font: 700 10.5px 'Inter', sans-serif; color: #FF4D7E; vertical-align: middle; }
 
-/* ===== المحفظة ===== */
+
 .wl-hero { position: relative; overflow: hidden; padding: 22px 26px; margin-bottom: 18px; border-radius: 22px; border: 1px solid rgba(255,255,255,0.12);
     background: radial-gradient(120% 160% at 0% 0%, #6D28D9 0%, #4C1D95 50%, #2A1065 100%); }
 .wl-hero::after { content: ""; position: absolute; width: 380px; height: 380px; right: -110px; top: -190px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.12); }
@@ -3921,7 +3808,7 @@ html body .stApp [class*="st-key-res_"] { padding: 14px 16px; margin-top: 6px; b
 .wl-code { margin: 6px 0 10px; font: 800 34px/1.1 'Sora', 'Inter', sans-serif; letter-spacing: 0.06em; color: #A78BFA; }
 .wl-inv-text { font-size: 14px; line-height: 1.6; opacity: 0.85; }
 
-/* ===== صفحتي الدخول وإنشاء الحساب ===== */
+
 .auth-hero { position: relative; overflow: hidden; min-height: 600px; display: flex; flex-direction: column; justify-content: center; padding: 48px 40px; border-radius: 28px;
     border: 1px solid rgba(196,181,253,0.16); background: radial-gradient(130% 120% at 0% 0%, #3B1F7A 0%, #1B1136 52%, #0F0A1F 100%); }
 .ah-ring { position: absolute; border-radius: 50%; border: 1px solid rgba(196,181,253,0.14); pointer-events: none; }
@@ -3956,7 +3843,7 @@ html body .stApp [class*="st-key-res_"] { padding: 14px 16px; margin-top: 6px; b
 .pw-req span { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
 .pw-req.ok { opacity: 1; color: #22C55E; }
 .pw-req.ok span { background: #22C55E; border-color: #22C55E; }
-/* اختيار الدور: كارتين */
+
 html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] { gap: 10px; width: 100%; }
 html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label { flex: 1; justify-content: center; padding: 11px 14px; border-radius: 14px; border: 1px solid rgba(139,92,246,0.28);
     background: transparent; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease; margin: 0; }
@@ -3965,7 +3852,7 @@ html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label:has(inpu
 html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label:hover { border-color: #A78BFA; }
 @media (max-width: 900px) { .auth-hero { min-height: 0; padding: 30px 24px; } .ah-steps { display: none; } }
 
-/* ===== شاشة إنشاء الحساب: الخطوات ===== */
+
 .reg-steps { display: flex; align-items: center; gap: 10px; margin: 2px 0 16px; }
 .reg-step { display: flex; align-items: center; gap: 8px; font-size: 12.5px; opacity: 0.55; white-space: nowrap; }
 .reg-step i { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 700 11.5px 'Sora', 'Inter', sans-serif; font-style: normal;
@@ -3974,11 +3861,11 @@ html body .stApp [class*="st-key-reg_role"] [role="radiogroup"] > label:hover { 
 .reg-step.on i { background: linear-gradient(135deg, #7C3AED, #D946EF); border-color: transparent; color: #FFFFFF; }
 .reg-line { flex: 1; min-width: 10px; height: 1.5px; background: rgba(167,139,250,0.25); }
 .reg-note { margin: 2px 0 14px; font-size: 13px; line-height: 1.55; opacity: 0.75; }
-/* عناوين الأونبوردنج بنفس خط الهوية */
+
 .ob-hero h1, .ob-heading { font-family: 'Sora', 'Inter', 'Cairo', sans-serif !important; }
 .ob-hero h1 { font-size: 32px !important; }
 
-/* رابط See all */
+
 html body .stApp [class*="st-key-seeall_"] { display: flex; justify-content: flex-end; }
 html body .stApp [class*="st-key-seeall_"] button { width: auto !important; min-height: 34px !important; padding: 0 6px !important; background: transparent !important; border: none !important; box-shadow: none !important; flex-direction: row-reverse; gap: 6px; }
 html body .stApp [class*="st-key-seeall_"] button p, html body .stApp [class*="st-key-seeall_"] button [data-testid="stIconMaterial"] { color: #A78BFA !important; font-weight: 600 !important; }
@@ -3997,10 +3884,9 @@ GLASS_PANELS = (
     'div[data-testid="stMetric"]', 'div[data-testid="stForm"]', '[class*="st-key-topbar"]',
     ".side-card", ".side-me", ".sw-card", ".acct", ".dh-stat",
 )
-GLASS_LIST = (   # عناصر بتتكرر كتير: بنخفف عليها في وضع lite
+GLASS_LIST = (
     '[class*="st-key-tcard_"]', 'div[data-testid="stExpander"]', 'div[data-testid="stVerticalBlockBorderWrapper"]',
 )
-# تحبيبة خفيفة بتدّي إحساس الزجاج المثلّج (frosted) بدل اللون الأملس
 GLASS_GRAIN = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E"
                "%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E"
                "%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 GRAIN_A 0'/%3E%3C/filter%3E"
@@ -4008,8 +3894,6 @@ GLASS_GRAIN = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/sv
 
 
 def glass_css(light=False, lite=False):
-    """طبقة الزجاج: خلفية بألوان ناعمة، أسطح شفافة بتعمل blur، لمعة ضوء من الركن، تحبيبة مثلّجة، وحواف لامعة.
-    lite = من غير blur على القوايم المتكررة."""
     if light:
         t = dict(bg="linear-gradient(145deg, rgba(255,255,255,0.97), rgba(255,255,255,0.86))", border="rgba(15,23,42,0.09)",
                  edge="inset 0 1px 0 rgba(255,255,255,1), inset 0 -1px 0 rgba(15,23,42,0.03)", shadow="0 12px 32px rgba(15,23,42,0.07)",
@@ -4048,7 +3932,7 @@ def glass_css(light=False, lite=False):
     chips = "" if light else f'''html body .stApp .tag {{ background: {t['chip']} !important; border-color: rgba(255,255,255,0.16) !important; -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }}'''
     css = f"""
 <style>
-/* ===== طبقة الزجاج v2 ===== */
+
 html body .stApp {{ background: {t['amb']}, var(--background) !important; }}
 html body .stApp section[data-testid="stSidebar"] {{ background: transparent !important; border-right: none !important; }}
 html body .stApp [data-testid="stSidebarContent"] {{
@@ -4066,7 +3950,7 @@ html body .stApp [class*="st-key-tcard_"]:has(.tc-feat) {{ background: {grain}, 
 {over} {{ background: {grain}, {t['over']} !important; border: 1px solid {t['border']} !important; box-shadow: {t['edge']}, {t['oshadow']} !important;
     -webkit-backdrop-filter: blur(26px) saturate(180%) !important; backdrop-filter: blur(26px) saturate(180%) !important; border-radius: 16px; }}
 html body .stApp .dh-stat {{ background: {grain}, rgba(255,255,255,0.10) !important; border-color: rgba(255,255,255,0.22) !important; }}
-/* التابات: كبسولة زجاجية، والتاب المختار لوح بارز */
+
 html body .stApp div[data-baseweb="tab-list"] {{ gap: 4px; padding: 4px; width: fit-content; max-width: 100%; border-radius: 16px; background: {t['tabs']};
     border: 1px solid {t['border']}; box-shadow: inset 0 1px 0 rgba(255,255,255,0.08); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }}
 html body .stApp button[data-baseweb="tab"] {{ border-radius: 12px; padding: 8px 16px; transform: none !important; box-shadow: none !important; outline: none; transition: background 0.2s ease, color 0.2s ease; }}
@@ -4089,15 +3973,13 @@ html body .stApp div[data-baseweb="tab-highlight"], html body .stApp div[data-ba
     return css
 
 
-# لون البوتونات الإضافي: متناسق مع البنفسجي بس مختلف عنه. غيّره بمتغير البيئة GCODE_ACCENT (aqua / emerald / coral / sunset / blue)
-# كل لون: (البوتون من, إلى, عند الهوفر من, إلى) والخط أبيض
 ACCENTS = {
     "aqua": ("#0891B2", "#0D9488", "#0E7490", "#0F766E"),
     "emerald": ("#059669", "#0F766E", "#047857", "#115E59"),
     "coral": ("#F43F5E", "#E11D48", "#BE123C", "#9F1239"),
     "sunset": ("#F97316", "#EA580C", "#C2410C", "#9A3412"),
     "blue": ("#2563EB", "#4F46E5", "#1D4ED8", "#4338CA"),
-    "violet": ("#7C3AED", "#6D28D9", "#6D28D9", "#5B21B6"),   # البوتون الأساسي بنفسجي كمان
+    "violet": ("#7C3AED", "#6D28D9", "#6D28D9", "#5B21B6"),
 }
 
 
@@ -4111,7 +3993,7 @@ def palette_css(light=False):
                 "#EDE9FE", "#FFFFFF", "rgba(167,139,250,0.38)", "rgba(196,181,253,0.58)")
     css = f"""
 <style>
-/* ===== ألوان البوتونات: العادي بنفسجي هادي، والأساسي (type=primary) بلون إضافي ===== */
+
 html body .stApp {{ --btn-bg: {calm[0]}; --btn-bg-hover: {calm[1]}; --btn-text: {calm[2]}; --btn-text-hover: {calm[3]};
     --btn-border: {calm[4]}; --btn-border-hover: {calm[5]}; --accent: {a[0]}; }}
 html body .stApp button[kind="primary"], html body .stApp button[kind="primaryFormSubmit"],
@@ -4121,7 +4003,7 @@ html body .stApp [data-testid="stBaseButton-primary"], html body .stApp [data-te
 """
     if light:
         css += """
-/* ===== اللايت أبيض نضيف ===== */
+
 html body .stApp { background: #FFFFFF !important; --background: #FFFFFF; --surface: #FFFFFF; --surface-light: #F8FAFC; --border: rgba(15,23,42,0.10); --muted: #64748B; }
 html body .stApp [class*="st-key-content_panel"] { background: #FFFFFF !important; border-color: rgba(15,23,42,0.08) !important; box-shadow: 0 12px 34px rgba(15,23,42,0.06) !important; }
 html body .stApp [data-testid="stSidebarContent"] { border-color: rgba(15,23,42,0.09) !important; }
@@ -4140,12 +4022,8 @@ def apply_theme():
     md(UI2_CSS)
 
 
-# =====================================================
-# 6. AUTHENTICATION SCREEN
-# =====================================================
 
 def password_strength(pw):
-    """(درجة من 0 لـ 4، كلمة توصيف، قايمة شروط)."""
     pw = pw or ""
     long_enough = len(pw) >= 8
     mixed = bool(re.search(r"[A-Za-z]", pw)) and bool(re.search(r"\d", pw))
@@ -4166,7 +4044,6 @@ def _pw_meter_html(pw, confirm):
     return f'<div class="pw-meter"><div class="pw-bar">{segs}</div><b>{esc(word)}</b></div><div class="pw-reqs">{lines}</div>'
 
 
-# CSS صفحة الدخول (تصميم هادي: تابات segmented، كارت واحد، شادو ناعم، زرار بنفسجي)
 _AUTH_CSS_TEMPLATE = """
 <style>
 @property --auang { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
@@ -4191,7 +4068,7 @@ _AUTH_CSS_TEMPLATE = """
 @S { --au-field: __FIELD__; --au-border: __BORDER__; --au-card: __CARD__; --au-label: __LABEL__; --au-muted: __MUTED__;
      --au-hover: __HOVER__; --au-tabbg: __TABBG__; --au-shadow: __SHADOW__; --au-focus: __FOCUS__; __PAGEBG__ }
 
-/* ===== الجزء الشمال: هيرو متحرك ===== */
+
 @S .auth-hero { border-color: rgba(196,181,253,0.14); box-shadow: 0 34px 70px -36px rgba(6,3,20,0.85); animation: auCard 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @S .auth-hero::before, @S .auth-hero::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; filter: blur(40px); }
 @S .auth-hero::before { width: 260px; height: 260px; left: -60px; bottom: -70px; background: radial-gradient(circle, rgba(217,70,239,0.34), transparent 65%); animation: auOrb 14s ease-in-out infinite; }
@@ -4210,14 +4087,14 @@ _AUTH_CSS_TEMPLATE = """
 @S .ah-step b { transition: transform 0.25s ease; }
 @S .ah-step:hover b { transform: translateX(4px); }
 
-/* ===== الهيدر: لوجو جنب العنوان ===== */
+
 @S .auth-head { padding: 4px 0 18px; animation: auCard 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 @S .auth-brand { display: flex; align-items: center; gap: 16px; }
 @S .login-logo { width: 58px; height: 58px; border-radius: 17px; margin: 0; flex: none; animation: auLogo 3.4s ease-in-out infinite !important; }
 @S .auth-title { font-size: 28px; }
 @S .auth-sub { margin-top: 6px; font-size: 14px; opacity: 0.72; }
 
-/* ===== الكارت الواحد: التابات والفورم جواه، وحدوده منوّرة بتلف بالراحة ===== */
+
 @S [class*="st-key-auth_tabs"], @S [class*="st-key-auth_admin_box"] {
     position: relative; background: var(--au-card) !important; border: 1px solid var(--au-border) !important; border-radius: 24px !important;
     padding: 20px 22px 18px !important; box-shadow: var(--au-shadow) !important; animation: auCard 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.15s both;
@@ -4230,7 +4107,7 @@ _AUTH_CSS_TEMPLATE = """
     border-radius: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
 @S [data-testid="stExpander"] { background: transparent !important; box-shadow: none !important; border: 1px solid var(--au-border) !important; border-radius: 14px !important; }
 
-/* ===== التبديل بين الدخول وإنشاء الحساب: كبسولة هادية ومؤشر واحد كامل بيتحرك بنعومة ===== */
+
 @S .st-key-auth_mode { position: relative; isolation: isolate; box-sizing: border-box; padding: 4px !important; gap: 0 !important; border-radius: 16px !important;
     background: var(--au-tabbg); border: 1px solid var(--au-border); }
 @S .st-key-auth_mode [data-testid="stHorizontalBlock"] { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 4px !important; }
@@ -4246,13 +4123,13 @@ _AUTH_CSS_TEMPLATE = """
 @S .st-key-auth_mode [class][class] button[kind]:hover:not(:disabled) p { color: var(--au-hover) !important; }
 @S .st-key-auth_mode [class][class] button[kind="primary"] p, @S .st-key-auth_mode [class][class] button[kind="primary"]:hover:not(:disabled) p { color: #FFFFFF !important; }
 
-/* المؤشر: نصف الكبسولة بالظبط، بيتحرك بنعومة من غير ارتداد أو وهج */
+
 @S .st-key-auth_mode::before { content: ""; position: absolute; z-index: 0; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 6px); border-radius: 12px; pointer-events: none;
     background: linear-gradient(135deg, #7C3AED, #8B5CF6); box-shadow: 0 4px 12px -6px rgba(124,58,237,0.45); transition: transform 0.38s cubic-bezier(0.4, 0, 0.2, 1); }
 @S .st-key-auth_mode:has([class*="st-key-auth_sw_register"] button[kind="primary"])::before { transform: translateX(calc(100% + 4px)); }
 @S [class*="st-key-auth_tabs"] [data-testid="stForm"], @S [class*="st-key-auth_tabs"] [data-testid="stCaptionContainer"] { animation: auFade 0.4s ease both; }
 
-/* ===== الحقول ===== */
+
 @S [data-testid="stWidgetLabel"] p { font: 600 13px 'Inter', 'Cairo', sans-serif !important; color: var(--au-label) !important; transition: color 0.2s ease; }
 @S [data-testid="stTextInput"]:focus-within [data-testid="stWidgetLabel"] p { color: var(--au-focus) !important; }
 @S div[data-baseweb="input"][class] { min-height: 48px; background: var(--au-field) !important; border: 1px solid var(--au-border) !important;
@@ -4261,7 +4138,7 @@ _AUTH_CSS_TEMPLATE = """
 @S div[data-baseweb="input"][class]:focus-within { border-color: #A78BFA !important; box-shadow: 0 0 0 3px rgba(167,139,250,0.20) !important; }
 @S div[data-testid="stAlert"] { border-radius: 12px !important; animation: auAlert 0.5s ease both !important; }
 
-/* ===== الأزرار الأساسية: بنفسجي G CODE + لمعة بتعدّي كل كام ثانية ===== */
+
 @S button[kind="primary"], @S button[kind="primaryFormSubmit"],
 @S [data-testid="stBaseButton-primary"], @S [data-testid="stBaseButton-primaryFormSubmit"] {
     --btn-bg: linear-gradient(135deg, #7C3AED 0%, #9333EA 100%); --btn-bg-hover: linear-gradient(135deg, #8B5CF6 0%, #A855F7 100%);
@@ -4275,7 +4152,7 @@ _AUTH_CSS_TEMPLATE = """
 @S [data-testid="stBaseButton-primary"]:hover:not(:disabled), @S [data-testid="stBaseButton-primaryFormSubmit"]:hover:not(:disabled) {
     background: var(--btn-bg-hover) !important; transform: translateY(-1px); box-shadow: 0 10px 22px -10px rgba(124,58,237,0.65) !important; }
 
-/* ===== رابط دخول الإدارة ===== */
+
 @S [class*="st-key-auth_admin_link"] { margin-top: 2px; }
 @S [class*="st-key-auth_admin_link"] .stButton { display: flex; justify-content: center; }
 @S [class*="st-key-auth_admin_link"] button { background: transparent !important; border: 1px solid transparent !important; box-shadow: none !important;
@@ -4289,7 +4166,7 @@ _AUTH_CSS_TEMPLATE = """
 @S .auth-admin-title svg { width: 18px; height: 18px; color: #A78BFA; }
 @S div[data-baseweb="input"][class]:hover { border-color: rgba(167,139,250,0.45) !important; }
 
-/* ===== الأمان: كابشنز مرتبة، شريط ثقة، وتحذير Caps Lock ===== */
+
 @S [class*="st-key-auth_tabs"] [data-testid="stCaptionContainer"] { font-size: 12.5px; }
 @S .auth-trust { display: flex; align-items: flex-start; gap: 10px; margin-top: 14px; padding: 11px 13px; border-radius: 12px; border: 1px dashed var(--au-border);
     font-size: 12px; line-height: 1.55; color: var(--au-muted); animation: auFade 0.6s ease 0.5s both; }
@@ -4297,12 +4174,12 @@ _AUTH_CSS_TEMPLATE = """
 html body.gc-caps-on .stApp:has(.auth-head) [data-testid="stTextInput"]:has(input[type="password"]):focus-within::after { content: "Caps Lock is on"; display: block; margin-top: 6px;
     font: 600 12px 'Inter', sans-serif; color: #FBBF24; animation: auFade 0.2s ease both; }
 
-/* ===== نص الحقول ===== */
+
 @S [data-testid="stTextInput"] input { padding-left: 16px !important; }
 @S [data-testid="stTextInput"] input::placeholder { color: var(--au-muted) !important; -webkit-text-fill-color: var(--au-muted) !important; opacity: 0.38 !important; font-weight: 400; transition: opacity 0.2s ease; }
 @S [data-testid="stTextInput"] input:focus::placeholder { opacity: 0.18 !important; }
 
-/* ===== شرائح الهيرو ===== */
+
 @S .ah-chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 34px; animation: auFade 0.6s ease 0.9s both; }
 @S .ah-chips span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 999px; font: 600 12.5px 'Inter', 'Cairo', sans-serif; color: #E9D5FF;
     background: rgba(255,255,255,0.06); border: 1px solid rgba(196,181,253,0.18); animation: auBob 5s ease-in-out infinite; transition: background 0.25s ease, border-color 0.25s ease; }
@@ -4311,7 +4188,7 @@ html body.gc-caps-on .stApp:has(.auth-head) [data-testid="stTextInput"]:has(inpu
 @S .ah-chips span:hover { background: rgba(139,92,246,0.25); border-color: rgba(196,181,253,0.5); }
 @S .ah-chips svg { width: 15px; height: 15px; color: #C4B5FD; }
 
-/* ===== حركة الهيرو الإضافية ===== */
+
 @S .ah-glow { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(380px circle at var(--mx, 78%) var(--my, 22%), rgba(167,139,250,0.20), transparent 62%); }
 @S .ah-dots { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 @S .ah-dots i { position: absolute; bottom: -12px; width: 4px; height: 4px; border-radius: 50%; background: rgba(233,213,255,0.8); box-shadow: 0 0 10px rgba(216,180,254,0.9); opacity: 0; animation: auRise 10s linear infinite; }
@@ -4354,7 +4231,6 @@ def _auth_css():
 
 
 def _caps_lock_watch():
-    """بيحط كلاس على الصفحة لما Caps Lock يتفتح، والـ CSS بيطلّع تحذير تحت حقل الباسورد."""
     if st.session_state.get("_caps_js"):
         return
     st.session_state["_caps_js"] = True
@@ -4395,7 +4271,6 @@ LOGIN_FX_JS = r"""
   var old = D.getElementById('gx-login-fx'); if (old) old.remove();
   var reduce = P.matchMedia && P.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // ---------- صوت النجاح: نغمات صاعدة قصيرة (Web Audio، من غير ملفات) ----------
   function chime() {
     try {
       var AC = P.AudioContext || P.webkitAudioContext; if (!AC) return;
@@ -4422,14 +4297,12 @@ LOGIN_FX_JS = r"""
   var light = /^#f/i.test(bg);
   var col = OK ? '#34D399' : '#F87171', col2 = OK ? '#22D3EE' : '#FB7185', rgb = OK ? '52,211,153' : '248,113,113', S = 104;
 
-  // ---------- نقط الباسورد: موجة خضرا ثم بتتلم في نص الكارت وتتحول لعلامة الصح ----------
   var N = Math.min(Math.max(parseInt(COUNT, 10) || 0, 0), 24), pwEl = null, T0 = 0;
   try {
     pwEl = card && card.querySelector('input[type="password"]');
-    if (OK && !reduce && pwEl && N > 0) T0 = 800;      // علامة الصح بتبدأ بعد ما النقط تخلّص
+    if (OK && !reduce && pwEl && N > 0) T0 = 800;
   } catch (e) { T0 = 0; }
 
-  // ---------- طبقة فوق كارت الدخول، والعلامة في نص الكارت بالظبط ----------
   var ov = D.createElement('div'); ov.id = 'gx-login-fx';
   ov.style.cssText = 'position:fixed;z-index:999999;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;' +
     'border-radius:24px;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;height:' + r.height + 'px;background:' +
@@ -4454,7 +4327,7 @@ LOGIN_FX_JS = r"""
     var base = light ? '#334155' : '#FFFFFF', sz = 8;
     var dl = D.createElement('div'); dl.id = 'gx-login-fx-dots';
     dl.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;z-index:1000000;pointer-events:none;';
-    pwEl.style.setProperty('color', 'transparent', 'important');                 // نخفي النقط الأصلية عشان ماتتكررش
+    pwEl.style.setProperty('color', 'transparent', 'important');
     pwEl.style.setProperty('-webkit-text-fill-color', 'transparent', 'important');
     pwEl.style.setProperty('caret-color', 'transparent', 'important');
     for (var i = 0; i < N; i++) {
@@ -4614,7 +4487,6 @@ _PW_LIVE_JS = r"""
 
 
 def _pw_live_watch():
-    """بيركّب (مرة واحدة) أنيميشن الكتابة في حقول الباسورد: قفل بيتفتح، انفجار صغير مع كل حرف، وخط طاقة تحت الحقل."""
     if st.session_state.get("_pw_js"):
         return
     st.session_state["_pw_js"] = True
@@ -4631,7 +4503,6 @@ def _pw_live_watch():
 
 
 def login_fx(kind, n):
-    """أنيميشن نقط الباسورد: ok = بتتلم وتعمل علامة صح، bad = بتتنطط وتعمل علامة غلط. (بنبعت عدد الحروف بس.)"""
     try:
         import streamlit.components.v1 as components
         js = (LOGIN_FX_JS.replace("__KIND__", json.dumps(kind))
@@ -4711,7 +4582,6 @@ def auth_screen():
                              on_click=_set_auth_mode, args=("Create account",))
 
 
-            # ---------------- تسجيل الدخول ----------------
             if auth_mode == "Sign in":
                 spacer(10)
                 with st.form("login_form"):
@@ -4730,7 +4600,7 @@ def auth_screen():
                         if status == "ok":
                             st.session_state["_auth_welcome"] = "login"
                             login_fx("ok", len(password))
-                            time.sleep(2.3)          # كفاية عشان موجة النقط وعلامة الصح والصوت يخلصوا قبل ما الصفحة تتبدل
+                            time.sleep(2.3)
                             st.rerun()
                         elif status == "locked":
                             st.error(lock_message(login_lock_remaining(login_key(email))))
@@ -4760,7 +4630,6 @@ def auth_screen():
                 md(f'<div class="auth-trust">{_SHIELD_SVG}<span>Your password is stored hashed, never as plain text. '
                    f'After {LOGIN_MAX_FAILS} wrong attempts the account locks for {LOGIN_LOCK_SECONDS // 60} minutes.</span></div>')
 
-            # ---------------- إنشاء حساب ----------------
             if auth_mode == "Create account":
                 spacer(6)
                 md("""
@@ -4772,9 +4641,8 @@ def auth_screen():
                 <div class="reg-step"><i>3</i><span>Start learning</span></div>
                 </div>
                 """)
-                role = "Student"      # التسجيل للطلبة بس
+                role = "Student"
                 md('<div class="reg-note">Find trainings picked for you, subscribe from your wallet and earn certificates.</div>')
-                # الخانات جوه فورم: القيم كلها بتتبعت مع ضغطة واحدة على الزرار (من غير ما الطالب يدوس مرتين)
                 with st.form("reg_form"):
                     name = st.text_input("Full name", placeholder="Your full name", key="reg_name", **_ac("name"))
                     email = st.text_input("Email address", placeholder="name@example.com", key="reg_email", **_ac("email"))
@@ -4814,11 +4682,10 @@ def auth_screen():
                             st.rerun()
                         else:
                             st.error(message)
-                    if password or confirm:      # عداد قوة الباسورد بيظهر بعد الضغط (لو فيه خطأ يتصلّح)
+                    if password or confirm:
                         md(_pw_meter_html(password, confirm))
                 st.caption("Already have an account? Open the Sign in tab. After this step we ask a few questions to build your profile.")
 
-        # ---------------- الأدمن: رابط صغير تحت الكارت بدل تاب ----------------
         admin_open = st.session_state.get("auth_show_admin", False)
         st.button("Hide admin sign in" if admin_open else "Admin sign in", key="auth_admin_link",
                   icon=":material/lock:", on_click=_toggle_admin_form)
@@ -4845,9 +4712,6 @@ def auth_screen():
                     else:
                         st.error("Incorrect admin code.")
 
-# =====================================================
-# 7. ONBOARDING  (WIZARD + LIVE PREVIEW)
-# =====================================================
 
 def complete_onboarding(user_id, role, data):
     user = one("SELECT * FROM users WHERE id=?", (user_id,))
@@ -4885,7 +4749,6 @@ def complete_onboarding(user_id, role, data):
         )
         existing = one("SELECT id FROM doctors WHERE user_id=?", (user_id,))
         if not existing:
-            # دكتور الأدمن ضافه قبل كده بنفس الإيميل: بنربطه بالحساب بدل ما نكرره
             existing = one(
                 "SELECT id FROM doctors WHERE user_id IS NULL AND LOWER(email)=LOWER(?)",
                 (user["email"],),
@@ -4930,7 +4793,6 @@ SKILL_SUGGESTIONS = {
 GENERIC_SKILLS = ["Communication", "Teamwork", "Problem Solving",
                   "Time Management", "English", "Presentation"]
 
-# (اسم الخطوة في المؤشر، عنوان الخطوة، وصف قصير)
 STUDENT_STEPS = [
     ("About you", "Tell us about your studies", "Your university and level help us pick the right trainings."),
     ("Interests", "What are you interested in?", "Write your interests or tap a suggestion. We use them to recommend tracks."),
@@ -4951,7 +4813,6 @@ DOCTOR_STEPS = [
 ]
 STEPS = {"student": STUDENT_STEPS, "doctor": DOCTOR_STEPS}
 
-# الحقول الإجبارية لكل خطوة
 REQUIRED_FIELDS = {
     "student": {0: [("phone", "Please enter your phone number."),
                     ("university", "Please enter your university or college.")],
@@ -4960,7 +4821,6 @@ REQUIRED_FIELDS = {
     "doctor": {0: [("institution", "Please enter your university or institution.")]},
 }
 
-# الجزء اللي بيتنور في كارت المعاينة حسب الخطوة الحالية
 PREVIEW_FOCUS = {
     "student": {0: {"head"}, 1: {"interests"}, **{k: {"style"} for k in QUIZ_STEPS}, TRACK_STEP: {"track"}},
     "doctor": {0: {"head"}, 1: {"expertise"}, 2: {"about"}},
@@ -4974,7 +4834,7 @@ def ob_css():
 .ob-hero h1 { color:white; font-size:34px; font-weight:800; letter-spacing:-0.035em; margin:0 0 8px; }
 .ob-hero p { color:var(--muted); font-size:14px; margin:0; }
 
-/* ---------- مؤشر الخطوات ---------- */
+
 .ob-stepper { position:relative; display:grid; grid-template-columns:repeat(var(--n), 1fr);
     max-width:720px; margin:0 auto 28px; }
 .ob-track { position:absolute; top:17px; height:2px; left:calc(50% / var(--n)); right:calc(50% / var(--n));
@@ -4992,7 +4852,7 @@ def ob_css():
 .ob-step.active .ob-label, .ob-step.done .ob-label { color:#E9D5FF; }
 @keyframes obPulse { 0%,100% { box-shadow:0 0 0 0 rgba(139,92,246,0.5); } 50% { box-shadow:0 0 0 10px rgba(139,92,246,0); } }
 
-/* ---------- لوحة الخطوة (بتتحرك لما تغيّر الخطوة) ---------- */
+
 @keyframes obFwd  { from { opacity:0; transform:translateX(34px); }  to { opacity:1; transform:translateX(0); } }
 @keyframes obBack { from { opacity:0; transform:translateX(-34px); } to { opacity:1; transform:translateX(0); } }
 [class*="st-key-ob_pane_"] { background:linear-gradient(145deg, rgba(37,29,55,0.95), rgba(22,17,34,0.95));
@@ -5004,7 +4864,7 @@ def ob_css():
     letter-spacing:-0.03em; margin:6px 0 6px; }
 .ob-desc { color:var(--muted); font-size:13px; margin-bottom:20px; line-height:1.6; }
 
-/* أزرار اقتراح المهارات */
+
 [class*="st-key-ob_sg_"][class] button { background:rgba(139,92,246,0.12); border:1px solid rgba(139,92,246,0.3);
     color:#DDD1FF; font-size:12px; font-weight:600; padding:6px 10px; border-radius:30px; min-height:36px; box-shadow:none; }
 [class*="st-key-ob_sg_"][class] button:hover { background:rgba(139,92,246,0.28); color:white;
@@ -5016,7 +4876,7 @@ def ob_css():
 [class*="st-key-ob_back"][class] button p { color:var(--muted) !important; }
 [class*="st-key-ob_back"][class] button:hover p { color:#FFFFFF !important; }
 
-/* ---------- كارت المعاينة (الثبات في الـ CSS العام) ---------- */
+
 .ob-preview { background:linear-gradient(150deg, rgba(139,92,246,0.18), rgba(23,19,35,0.96) 55%);
     border:1px solid var(--border); border-radius:20px; padding:22px; }
 .ob-live { display:flex; align-items:center; gap:8px; color:#C4B5FD; font-size:12px; font-weight:600; margin-bottom:14px; }
@@ -5040,7 +4900,7 @@ def ob_css():
 .ob-meter > div { height:100%; background:linear-gradient(90deg,#7C3AED,#C4B5FD); border-radius:20px;
     transition:width 0.6s cubic-bezier(0.2,0.8,0.2,1); }
 
-/* ---------- كروت التراكات (اختيار التراك) ---------- */
+
 [class*="st-key-ob_tr_"] { background:rgba(255,255,255,0.03); border:1px solid var(--border); border-radius:16px;
     padding:16px 16px 12px; margin-bottom:6px; transition:border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease; }
 [class*="st-key-ob_tr_"]:hover { border-color:rgba(167,139,250,0.45); transform: translateY(-2px); }
@@ -5068,10 +4928,8 @@ def ob_css():
 
 
 
-# ---------- أدوات صغيرة ----------
 
 def ob_state(user):
-    """حالة المعالج (الخطوة الحالية + اللي اتكتب لحد دلوقتي)."""
     ob = st.session_state.get("ob")
     if not ob or ob.get("user_id") != user["id"]:
         ob = {"user_id": user["id"], "step": 0, "dir": "fwd", "data": {}}
@@ -5085,11 +4943,6 @@ def ob_reset():
 
 
 def ob_bind(widget, field, label, ob, default="", **kwargs):
-    """
-    بيرسم الـ widget ويحفظ قيمته في ob["data"].
-    Streamlit بيمسح حالة أي widget مش ظاهر في الخطوة الحالية، فبنرجّع القيمة
-    من ob["data"] لما المستخدم يرجع للخطوة دي.
-    """
     key = f"ob_{field}"
     if key not in st.session_state:
         st.session_state[key] = ob["data"].get(field, default)
@@ -5107,7 +4960,6 @@ def ob_add_item(field, item):
 
 
 def ob_chip_suggestions(field, options, current):
-    """أزرار اقتراحات بتضيف عنصر لحقل مفصول بفواصل (اهتمامات / مواضيع)."""
     have = {s.strip().lower() for s in str(current or "").split(",") if s.strip()}
     options = [o for o in options if o.lower() not in have]
     if not options:
@@ -5153,7 +5005,6 @@ def ob_footer(done, total):
     """
 
 
-# ---------- مؤشر الخطوات ----------
 
 def ob_stepper(labels, current):
     n = len(labels)
@@ -5174,7 +5025,6 @@ def ob_stepper(labels, current):
     """)
 
 
-# ---------- كروت المعاينة ----------
 
 def person_head(focus, initials, name, sub_html, extra_html=""):
     cls = "ob-block focus" if "head" in focus else "ob-block"
@@ -5280,7 +5130,6 @@ def doctor_preview(user, d, focus):
     """
 
 
-# ---------- حقول كل خطوة ----------
 
 def ob_pick_track(track):
     st.session_state["ob_track"] = track
@@ -5291,7 +5140,6 @@ def _pretest_skip(ob):
 
 
 def pretest_step(step, ob):
-    """صفحة من الاختبار القبلي جوه معالج إنشاء البروفايل."""
     store = ob["data"].setdefault("quiz", {})
     if not pretest.REQUIRED:
         st.button(_qt("Skip the quiz", "تخطي الاختبار"), key="ob_quiz_skip",
@@ -5328,7 +5176,6 @@ def _track_grid(items, tracks, counts, selected, qres):
 
 
 def student_track_picker(ob):
-    """كل التراكات تظهر للطالب. المناسب لإجاباته واهتماماته بيتعلّم Suitable for you وبيطلع فوق، وباقي التراكات تحته."""
     tracks = get_tracks()
     counts = training_counts_by_track()
     interests = ob["data"].get("interests", "")
@@ -5405,7 +5252,7 @@ def doctor_step(step, ob):
 
     elif step == 1:
         tracks = get_tracks()
-        if ob["data"].get("track") not in tracks:      # لو الأدمن مسح تراك
+        if ob["data"].get("track") not in tracks:
             ob["data"]["track"] = tracks[0]
             st.session_state.pop("ob_track", None)
         ob_bind(st.selectbox, "track", "Specialty Track", ob,
@@ -5424,7 +5271,6 @@ def doctor_step(step, ob):
                 placeholder="Write a short introduction about your experience...")
 
 
-# ---------- التحقق والتنقل ----------
 
 def ob_validate(role, step, data, user_id=None):
     for s in range(step + 1):
@@ -5490,7 +5336,6 @@ def ob_nav(ob, user, role, step, total):
             st.rerun()
 
 
-# ---------- الشاشة ----------
 
 def onboarding_screen():
     user = current_user()
@@ -5528,7 +5373,6 @@ def onboarding_screen():
             (student_step if role == "student" else doctor_step)(step, ob)
             ob_nav(ob, user, role, step, len(steps))
 
-    # بنرسم المعاينة بعد الحقول عشان تقرا آخر القيم
     with preview_col:
         with st.container(key="ob_preview_wrap"):
             focus = PREVIEW_FOCUS[role][step]
@@ -5536,16 +5380,12 @@ def onboarding_screen():
             md(builder(user, ob["data"], focus))
 
 
-# =====================================================
-# 8. TRAININGS: TRACKS, MATCHING & SHARED HELPERS
-# =====================================================
 
 LEVELS = ["All Levels", "Beginner", "Intermediate", "Advanced"]
 TRAINING_STATUSES = ["Active", "Hidden"]
 TRAINING_MODES = ["Online", "Offline"]
 MODE_LABELS = {"Online": "Online (video playlist)", "Offline": "Offline (in person)"}
 
-# كلمات بتساعد في ترشيح التراك المناسب من اهتمامات الطالب
 TRACK_KEYWORDS = {
     "Graphic Design": {"graphic", "design", "photoshop", "illustrator", "branding", "logo",
                        "typography", "poster", "creative", "art", "drawing", "جرافيك", "تصميم", "رسم"},
@@ -5596,10 +5436,6 @@ def track_score(interests, track):
 
 
 def rank_tracks(interests, tracks):
-    """
-    كل التراكات بترجع (مفيش حاجة بتتخفي)، بس الأنسب لاهتمامات الطالب بيتحط فوق
-    وبيتعلّم Recommended. بيرجع: [(track, score, recommended)]
-    """
     scored = [(t, track_score(interests, t), i) for i, t in enumerate(tracks)]
     scored.sort(key=lambda x: (-x[1], x[2]))
     top = [t for t, s, _ in scored if s > 0][:3]
@@ -5607,12 +5443,10 @@ def rank_tracks(interests, tracks):
 
 
 def _qt(en, ar):
-    """نص بالإنجليزي/العربي حسب لغة الواجهة (لو الاختبار مش موجود بيرجع الإنجليزي)."""
     return pretest.t({"en": en, "ar": ar}) if pretest else en
 
 
 def quiz_result_for(d):
-    """نتيجة الاختبار من إجابات المعالج (dict) أو None."""
     return pretest.compute((d or {}).get("quiz"), TRACK_KEYWORDS) if pretest else None
 
 
@@ -5637,7 +5471,6 @@ def _suitable_cached(quiz_json, interests, tracks):
 
 
 def suitable_track_scores(profile):
-    """{track: score} للتراكات المناسبة لطالب (من الاختبار + الاهتمامات). فاضي لو معملش الاختبار."""
     if not pretest or profile is None:
         return {}
     qj = _profile_quiz_json(profile)
@@ -5651,7 +5484,6 @@ def suitable_track_scores(profile):
 
 
 def rank_tracks_ex(interests, tracks, qres):
-    """ترتيب كل التراكات مع علامة المناسب. من غير الاختبار بيرجع للسلوك القديم."""
     if pretest:
         return pretest.analyze(qres, interests, tracks, TRACK_KEYWORDS)
     rows = [{"track": t, "score": sc, "suitable": rec, "best": False, "reason": None}
@@ -5660,7 +5492,6 @@ def rank_tracks_ex(interests, tracks, qres):
 
 
 def tracks_strip(student):
-    """شريط التراكات في صفحة Trainings: المناسب بعلامة ✓ وباقي التراكات بعده. أو دعوة لعمل الاختبار."""
     if not pretest or not student:
         return
     tracks = get_tracks()
@@ -5743,7 +5574,6 @@ def price_label(price):
 
 
 def offer_text(course_id):
-    """كلام "عليه أوفر" للكورس اللي عليه عرض شغال، أو "" لو مفيش."""
     row = one("SELECT price, offer_price, offer_ends FROM courses WHERE id=?", (int(course_id),))
     if not row or not _offer_is_active(row["offer_price"], row["offer_ends"]):
         return ""
@@ -5756,7 +5586,6 @@ def offer_text(course_id):
 
 
 def seats_left(course):
-    """None = غير محدود."""
     seats = int(course["seats"] or 0)
     if seats <= 0:
         return None
@@ -5811,7 +5640,6 @@ def delete_training(training_id):
     cover = one("SELECT cover_path FROM courses WHERE id=?", (training_id,))
     if cover:
         delete_media(cover["cover_path"])
-    # الإعلانات اللي بتفتح التدريب ده بتتمسح
     for ad in read("SELECT id FROM ads WHERE course_id=?", (training_id,)).itertuples():
         delete_ad(int(ad.id))
     write("DELETE FROM enrollments WHERE course_id=?", (training_id,))
@@ -5830,14 +5658,8 @@ def show_flash():
         st.success(message)
 
 
-# ---------- ترشيح التدريبات للطالب ----------
 
 def recommend_trainings(profile, limit=None):
-    """
-    بيرتّب التدريبات حسب التراك اللي الطالب اختاره + اهتماماته.
-    profile: أي حاجة فيها "track" و "interests" (صف الطالب أو dict).
-    بيرجع DataFrame فيه عمودين زيادة: match (0-100) و reason.
-    """
     trainings = list_trainings(mode="Online")
     if trainings.empty:
         return trainings
@@ -5875,7 +5697,6 @@ def recommend_trainings(profile, limit=None):
     return trainings.head(limit) if limit else trainings
 
 
-# ---------- طلبات الالتحاق ----------
 
 def student_enrollment_map(student_id):
     rows = read("SELECT course_id, status FROM enrollments WHERE student_id=?",
@@ -5893,7 +5714,6 @@ def request_enrollment(training_id, student_id):
 
 
 def access_status(student_id, training_id):
-    """حالة وصول الطالب للبلاي ليست: None / Pending / Accepted / Rejected."""
     row = one("SELECT status FROM enrollments WHERE student_id=? AND course_id=?",
               (student_id, training_id))
     return row["status"] if row else None
@@ -5968,7 +5788,6 @@ def apply_coupon(course_id, student_id, code):
 
 
 def payment_box(price, course_id=None, student_id=None):
-    """الدفع من المحفظة بس، ومعاه كوبون الخصم."""
     try:
         value = float(price or 0)
     except (TypeError, ValueError):
@@ -5994,16 +5813,12 @@ def payment_box(price, course_id=None, student_id=None):
                     st.rerun()
 
 
-# =====================================================
-# المحفظة: الطالب يشحن رصيد مرة واحدة ويشترك في أي تدريب من الرصيد
-# =====================================================
 
 WALLET_MIN_TOPUP = 50
 WALLET_MAX_TOPUP = 20000
 
 
 def wallet_balance(student_id):
-    """الرصيد = مجموع الحركات المعتمدة (شحن +، اشتراك -، استرجاع +، تسوية +/-)."""
     row = one("SELECT COALESCE(SUM(amount), 0) AS b FROM wallet_tx WHERE student_id=? AND status='Approved'",
               (int(student_id),))
     return float(row["b"] or 0)
@@ -6054,7 +5869,6 @@ def _file_hash(uploaded):
 
 
 def topup_bonus(amount):
-    """(نسبة البونص, قيمته) حسب أعلى شريحة منطبقة على المبلغ."""
     row = one("SELECT percent FROM wallet_bonus WHERE active=1 AND min_amount<=? ORDER BY min_amount DESC LIMIT 1",
               (float(amount),))
     pct = float(row["percent"]) if row else 0.0
@@ -6220,7 +6034,6 @@ def _wallet_cashback(student_id, total):
 
 
 def wallet_checkout(student_id, items, label=""):
-    """بيدفع تدريب أو أكتر من الرصيد مرة واحدة. items = [(course_id, amount)]. بيرجع (نجح, رسالة)."""
     student_id = int(student_id)
     if wallet_frozen(student_id):
         return False, "Your wallet is frozen. Please contact the admin."
@@ -6302,7 +6115,6 @@ def wallet_net_price_safe(course_id, student_id):
 
 
 def wallet_pay(course_id, student_id):
-    """بيدفع تدريب واحد من رصيد الطالب ويفتح له الوصول فوراً."""
     price = wallet_net_price(course_id, student_id)
     if price <= 0:
         return False, "This training is free."
@@ -6347,7 +6159,6 @@ def wallet_stats(student_id):
 
 
 def wallet_nudge(student_id, user_id):
-    """تنبيه مرة في الجلسة: تدريب محفوظ عند الطالب ورصيده ناقص (أو كفاية) للاشتراك."""
     if st.session_state.get("_wl_nudged"):
         return
     st.session_state["_wl_nudged"] = True
@@ -6408,7 +6219,6 @@ def make_invoice_pdf(student_name, title, amount, when, number):
 
 
 def wallet_actions(course_id, title, student_id, key):
-    """الاشتراك الفوري من الرصيد (من غير موافقة الأدمن)، أو شحن الرصيد لو مش كفاية."""
     price = wallet_net_price(course_id, student_id)
     if price <= 0:
         return
@@ -6669,7 +6479,6 @@ def access_message(status):
 
 
 def access_badge(status):
-    """شارة صغيرة بتظهر تحت كارت البلاي ليست للطالب."""
     if status == "Accepted":
         return '<span class="status-open">Approved</span>'
     if status == "Pending":
@@ -6687,13 +6496,11 @@ def cancel_enrollment(enrollment_id, student_id):
 
 
 def enrollment_paid(enrollment_id):
-    """True لو فيه خصم معتمد من المحفظة للاشتراك ده."""
     return one("SELECT 1 FROM wallet_tx WHERE enrollment_id=? AND kind='purchase' AND status='Approved'",
                (int(enrollment_id),)) is not None
 
 
 def charge_before_accept(enrollment_id):
-    """مفيش قبول لتدريب بفلوس من غير خصم من المحفظة. بيرجع (نجح, رسالة)."""
     e = one("""SELECT e.student_id, e.course_id, e.status, e.paid_price, c.title
                FROM enrollments e JOIN courses c ON c.id = e.course_id WHERE e.id=?""", (int(enrollment_id),))
     if not e:
@@ -6731,10 +6538,6 @@ def charge_before_accept(enrollment_id):
 
 
 def set_enrollment_status(enrollment_id, status, doctor_id=None):
-    """
-    الدكتور يقدر يغيّر طلبات تدريباته بس (doctor_id)، والأدمن يغيّر أي طلب.
-    القبول بيتمنع لو التدريب اتملى.
-    """
     row = one(
         """SELECT courses.id AS course_id, courses.seats, courses.doctor_id
            FROM enrollments JOIN courses ON courses.id = enrollments.course_id
@@ -6801,13 +6604,8 @@ def list_requests(doctor_id=None, training_id=None, status=None, student_id=None
     )
 
 
-# ---------- فورم وكروت مشتركة ----------
 
 def training_form(form_key, training=None, provider_options=None):
-    """
-    provider_options=None  -> دكتور بيضيف تدريبه (من غير اختيار مقدّم).
-    provider_options=dict  -> الأدمن بيختار الدكتور {id: اسم} (0 = من غير دكتور).
-    """
     c = training or {}
     tracks = get_tracks()
 
@@ -6878,7 +6676,6 @@ def training_form(form_key, training=None, provider_options=None):
 
 
 def training_card(course, student, mine, prefix, featured=False):
-    """كارت تدريب للطالب: غلاف بيفتح الصفحة + قلب الحفظ + معلومات سريعة + طلب التحاق."""
     course_id = int(course["id"])
     left = seats_left(course)
     match = course.get("match")
@@ -6960,14 +6757,12 @@ def training_card(course, student, mine, prefix, featured=False):
 
 
 def can_see_wallet():
-    """الأدمن اللي عنده صلاحية المحفظة بس هو اللي يشوف أرصدة الطلاب."""
     user = current_user() or {}
     allowed = globals().get("_orig_page_allowed", page_allowed)
     return user.get("role") == "admin" and allowed(user, "Wallet")
 
 
 def request_card(e, doctor_id=None, prefix="req"):
-    """كارت طلب التحاق (للدكتور والأدمن): قبول / رفض / رجوع لـ Pending."""
     enrollment_id = int(e["id"])
     with st.container(border=True):
         col1, col2 = st.columns([4, 1])
@@ -7013,11 +6808,6 @@ def request_card(e, doctor_id=None, prefix="req"):
                     st.error(message)
 
 
-# =====================================================
-# 7B. MEDIA: UPLOADS, IMAGES, VIDEOS, ADS & NAVIGATION
-# =====================================================
-# الملفات المرفوعة بتتحفظ في فولدر static جنب app.py
-# (videos / covers / ads / thumbs)، ومسارها النسبي بس هو اللي بيتخزّن في الداتابيز.
 
 STREAM_DIR = STATIC_DIR / "_stream"
 
@@ -7025,13 +6815,12 @@ STREAM_DIR = STATIC_DIR / "_stream"
 def ensure_static_dirs():
     for sub in ("covers", "ads", "thumbs", "avatars", "gallery"):
         (UPLOADS_DIR / sub).mkdir(parents=True, exist_ok=True)
-    (STATIC_DIR / "_stream").mkdir(parents=True, exist_ok=True)      # روابط مؤقتة بس
+    (STATIC_DIR / "_stream").mkdir(parents=True, exist_ok=True)
     (PROTECTED_DIR / "videos").mkdir(parents=True, exist_ok=True)
     (PROTECTED_DIR / "pdfs").mkdir(parents=True, exist_ok=True)
 
 
 def move_videos_out_of_static():
-    """الفيديوهات القديمة كانت في static (أي حد معاه الرابط يحملها). بننقلها لفولدر محمي برّه static."""
     old = STATIC_DIR / "videos"
     if not old.is_dir():
         return
@@ -7048,7 +6837,6 @@ def move_videos_out_of_static():
 
 
 def cleanup_stream_links():
-    """بيمسح الروابط المؤقتة المنتهية (اسم الملف بيبدأ بوقت الإنشاء)."""
     now = time.time()
     try:
         for f in STREAM_DIR.iterdir():
@@ -7077,10 +6865,8 @@ _boot_files(_BOOT_STAMP)
 
 
 def media_path(rel):
-    """المسار الكامل للملف، أو None لو المسار بيخرج برّه فولدر static."""
     if not rel:
         return None
-    # الفيديوهات (videos/...) في فولدر محمي برّه static، والباقي (صور) في static
     base = PROTECTED_DIR if str(rel).replace("\\", "/").startswith(("videos/", "pdfs/")) else UPLOADS_DIR
     path = (base / rel).resolve()
     try:
@@ -7125,7 +6911,7 @@ def _store_pil(img, folder, max_width, crop169=False, square=False):
         img = background
     else:
         img = img.convert("RGB")
-    if crop169:   # قص من النص بنسبة 16:9 زي يوتيوب
+    if crop169:
         w, h = img.size
         if w / h > 16 / 9:
             nw = int(h * 16 / 9)
@@ -7133,7 +6919,7 @@ def _store_pil(img, folder, max_width, crop169=False, square=False):
         else:
             nh = int(w * 9 / 16)
             img = img.crop((0, (h - nh) // 2, w, (h - nh) // 2 + nh))
-    if square:    # صورة شخصية مربعة، والقص بيميل لفوق عشان الوش
+    if square:
         w, h = img.size
         side = min(w, h)
         left = (w - side) // 2
@@ -7146,7 +6932,6 @@ def _store_pil(img, folder, max_width, crop169=False, square=False):
 
 
 def save_image_file(uploaded, folder="covers", max_width=1280):
-    """بيصغّر الصورة ويحفظها JPEG عشان الصفحة تفضل خفيفة. الصور المصغرة بتتقص 16:9. بيرجع None لو الصورة بايظة."""
     try:
         from PIL import Image
         return _store_pil(Image.open(uploaded), folder, max_width, crop169=(folder == "thumbs"), square=(folder == "avatars"))
@@ -7155,7 +6940,6 @@ def save_image_file(uploaded, folder="covers", max_width=1280):
 
 
 def video_frame_thumb(rel):
-    """صورة مصغرة تلقائية من فريم في الفيديو المرفوع (محتاجة opencv-python). لو مش متاحة بيرجع None."""
     try:
         import cv2
         from PIL import Image
@@ -7178,12 +6962,10 @@ def video_frame_thumb(rel):
 
 @st.cache_resource(show_spinner=False)
 def _img_store():
-    """كاش مشترك بين كل الجلسات (قبل كده كل طالب كان بيقرا ويشفّر نفس الصور من الأول)."""
     return {}
 
 
 def _encode_image(path, max_side=720):
-    """صورة مصغّرة JPEG للعرض في الكروت. الصور الصغيرة بتتبعت زي ما هي."""
     try:
         if path.stat().st_size <= 90_000:
             return "data:image/jpeg;base64," + base64.b64encode(path.read_bytes()).decode()
@@ -7203,7 +6985,6 @@ def image_data_uri(rel):
     path = media_path(rel)
     if not path or not path.is_file():
         return None
-    # الصور بتتبعت جوه الصفحة (base64) بدل رابط /app/static، لأن الرابط كان بيدي 404 وبيطلع الإعلان أسود
     cache = _img_store()
     key = (str(rel), path.stat().st_mtime_ns)
     if key not in cache:
@@ -7214,7 +6995,6 @@ def image_data_uri(rel):
 
 
 def logo_src(size=96):
-    """لوجو المنصة بالحجم المطلوب (بيتعمل من static/logo.png). لو الملف مش موجود بيرجع None."""
     src = STATIC_DIR / "logo.png"
     if not src.is_file():
         return "data:image/jpeg;base64," + _EMBEDDED_LOGO
@@ -7230,7 +7010,6 @@ def logo_src(size=96):
 
 
 def show_image(rel):
-    """صورة بعرض العمود، أو مربع بديل فيه علامة play لو مفيش صورة."""
     path = media_path(rel)
     if path and path.is_file():
         st.image(str(path), use_container_width=True)
@@ -7239,10 +7018,6 @@ def show_image(rel):
 
 
 def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover", on_click=None, args=()):
-    """
-    صورة كاملة هي نفسها بوتون: الضغط عليها بيرجع True من غير ما الصفحة تتحمّل من جديد.
-    badge: شارة صغيرة فوق الصورة (Sponsored / Playlist)، وكلمة View بتظهر مع الماوس.
-    """
     key = re.sub(r"[^a-zA-Z0-9_]", "_", key)
     uri = image_data_uri(rel) if rel else None
     contain = fit == "contain"
@@ -7280,7 +7055,6 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
 
 
 def ad_button(key, item, height):
-    """بوتون إعلان من عنصر slot_items: شارة Sponsored للإعلان، Playlist للتدريب."""
     badge = "Sponsored" if item["kind"] == "ad" else "Playlist"
     return image_button(key, item["title"], item["image"], height=height,
                         help=item.get("subtitle") or "Open", badge=badge)
@@ -7291,11 +7065,6 @@ VIDEO_MIME = {"mp4": "video/mp4", "m4v": "video/mp4", "mov": "video/mp4",
 
 
 def stream_url(rel):
-    """
-    رابط مؤقت وغير قابل للتخمين لتشغيل الفيديو، بدل ما الفيديو يبقى ليه رابط ثابت في static.
-    بنعمل hardlink (من غير ما ناخد مساحة تانية) باسم عشوائي، وبيتمسح بعد STREAM_TTL.
-    بيرجع None لو الفيديو مش موجود أو المنصة مش شغالة بـ static serving.
-    """
     src = media_path(rel)
     if not src or not src.is_file() or not STATIC_SERVING:
         return None
@@ -7311,7 +7080,7 @@ def stream_url(rel):
     except OSError:
         try:
             if src.stat().st_size > 300 * 1024 * 1024:
-                return None          # فيديو كبير ومفيش hardlink: مش هننسخه (المساحة)
+                return None
             shutil.copyfile(src, dst)
         except OSError:
             return None
@@ -7320,10 +7089,6 @@ def stream_url(rel):
 
 
 def inject_media_guard():
-    """
-    بيمنع القايمة اليمين / السحب على الصور والفيديو، وبيشيل زرار التحميل من أي فيديو في الصفحة.
-    مرة واحدة في الجلسة. ده بيصعّب التحميل العادي، لكن مش بيمنع تصوير الشاشة.
-    """
     if st.session_state.get("_guard_on"):
         return
     st.session_state["_guard_on"] = True
@@ -7345,7 +7110,6 @@ def inject_media_guard():
 
 
 def play_video(video):
-    """بيشغّل فيديو مرفوع، أو لينك (يوتيوب أو ملف مباشر)."""
     if video["video_url"]:
         st.video(video["video_url"])
         return
@@ -7357,7 +7121,6 @@ def play_video(video):
     st.video(str(path), format=VIDEO_MIME.get(ext, "video/mp4"))
 
 
-# ---------- الفيديوهات ----------
 
 def list_videos(training_id):
     return read("SELECT * FROM videos WHERE course_id=? ORDER BY position, id",
@@ -7386,7 +7149,6 @@ def add_video(training_id, title, description, file_path=None, video_url=None,
 
 
 def pdf_of(video):
-    """(مسار الـ PDF, اسمه) لو الفيديو ليه ملف مرفق، وإلا (None, None)."""
     try:
         rel, name = video["pdf_path"], video["pdf_name"]
     except Exception:
@@ -7397,7 +7159,6 @@ def pdf_of(video):
 
 
 def validate_pdf(uploaded):
-    """بيرجع رسالة خطأ لو الملف مش PDF سليم أو أكبر من الحد، وإلا None."""
     if not str(uploaded.name).lower().endswith(".pdf"):
         return "Only PDF files are allowed."
     data = uploaded.getbuffer()
@@ -7409,7 +7170,6 @@ def validate_pdf(uploaded):
 
 
 def save_pdf_file(uploaded):
-    """بيحفظ الـ PDF في فولدر محمي برّه static (من غير رابط عام). بيرجع (المسار, الاسم الأصلي)."""
     ensure_static_dirs()
     rel = f"pdfs/{uuid.uuid4().hex}.pdf"
     with open(PROTECTED_DIR / rel, "wb") as f:
@@ -7478,7 +7238,6 @@ def move_video(video_id, direction):
 
 
 def video_upload_ui(training_id, prefix, expanded, doctor_id=None, admin=False):
-    """رفع فيديو: في بلاي ليست موجودة أو بلاي ليست جديدة، ومع صورة مصغرة بتظهر برّه."""
     import shutil
     NEW = 0
     key = training_id or 0
@@ -7595,7 +7354,6 @@ def video_upload_ui(training_id, prefix, expanded, doctor_id=None, admin=False):
 
 
 def video_manager(training_id, prefix="vm", doctor_id=None, admin=False):
-    """رفع وترتيب وحذف فيديوهات تدريب واحد (للدكتور وللأدمن)."""
     videos = list_videos(training_id)
     video_upload_ui(training_id, prefix, videos.empty, doctor_id, admin)
 
@@ -7674,7 +7432,6 @@ def video_manager(training_id, prefix="vm", doctor_id=None, admin=False):
                         st.error("That image could not be read.")
 
 
-# ---------- الإعلانات ----------
 
 def list_ads(active_only=True):
     where = "WHERE ads.status = 'Active'" if active_only else ""
@@ -7706,13 +7463,11 @@ def delete_ad(ad_id):
         write("DELETE FROM ads WHERE id=?", (ad_id,))
 
 
-# ---------- التنقل بين الصفحات ----------
 
 DETAIL_PAGES = ("Training", "Channel")
 
 
 def _set_page(page, **state):
-    """بتغيّر الصفحة من غير rerun: تستخدم جوه on_click عشان الصفحة القديمة متترسمش وتتمسح (شغل مضاعف)."""
     current = st.session_state.get("page")
     if page in DETAIL_PAGES and current not in DETAIL_PAGES:
         st.session_state.back_page = current
@@ -7749,7 +7504,6 @@ def go_back():
 
 
 def open_ad(ad):
-    """الضغط على الإعلان: بيفتح التدريب لو متحدد، وإلا صفحة بلاي ليست الدكتور، ولو مفيش ولا واحد بيفضل مكانه."""
     if ad["course_id"]:
         open_training(ad["course_id"])
     elif ad["doctor_id"]:
@@ -7757,7 +7511,6 @@ def open_ad(ad):
 
 
 
-# ---------- تأثير المايه مع حركة الماوس ----------
 
 WATER_JS = r"""
 (function () {
@@ -7767,7 +7520,7 @@ WATER_JS = r"""
   var touch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
   var lowEnd = !!((navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) ||
                   (navigator.deviceMemory && navigator.deviceMemory <= 4));
-  if (reduce || touch || lowEnd) return;                     // جهاز ضعيف: من غير تأثير المايه
+  if (reduce || touch || lowEnd) return;
   var canvas = document.createElement('canvas');
   canvas.id = 'gcode-water';
   canvas.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:999997;';
@@ -7820,10 +7573,6 @@ WATER_JS = r"""
 
 
 def inject_effects():
-    """
-    بيحط تأثير المايه (دوائر بتتوسّع مع الماوس) في صفحة المتصفح الأساسية مرة واحدة بس.
-    الـ JavaScript بيتشغّل من iframe صغير جوه Streamlit وبيحط السكريبت في الصفحة الأم.
-    """
     if st.session_state.get("fx_on"):
         return
     st.session_state.fx_on = True
@@ -7838,9 +7587,6 @@ def inject_effects():
         )
     except Exception:
         pass
-# =====================================================
-# 9. STUDENT: DATA & SCREENS
-# =====================================================
 
 def get_student(user_id):
     return one("SELECT * FROM students WHERE user_id=?", (user_id,))
@@ -7879,7 +7625,7 @@ def student_profile_strength(student):
     return int(done / len(fields) * 100)
 
 
-_CARDS_PAGE = 12     # عدد الكروت اللي بتظهر في المرة (الباقي بزرار Show more) عشان الصفحة تفتح بسرعة
+_CARDS_PAGE = 12
 
 
 def _more_cards(key):
@@ -7887,7 +7633,6 @@ def _more_cards(key):
 
 
 def _paged_cards(df, key):
-    """بيرجّع الكروت اللي تتعرض دلوقتي، وبيرسم زرار Show more لو فيه كروت زيادة."""
     shown = int(st.session_state.get(key, _CARDS_PAGE))
     return df.iloc[:shown], (len(df) - shown if len(df) > shown else 0)
 
@@ -8180,9 +7925,6 @@ def edit_student_profile():
             st.success("Profile updated!")
 
 
-# =====================================================
-# 10. DOCTOR: DATA & SCREENS
-# =====================================================
 
 def get_doctor(user_id):
     return one("SELECT * FROM doctors WHERE user_id=?", (user_id,))
@@ -8202,13 +7944,10 @@ def doctor_stats(doctor_id):
     return {k: row[k] or 0 for k in ("trainings", "active", "pending", "accepted")}
 
 
-# =====================================================
-# صور الدكاتره: بروفايل + معرض صور + كارت التفاصيل + مكان الدكاتره في الداشبورد
-# =====================================================
 
-DOCTOR_SLOTS = 4        # عدد الدكاتره في الصف الواحد في الداشبورد
-DOCTOR_TILE_H = 300     # ارتفاع صورة الدكتور في الداشبورد
-GALLERY_MAX = 6         # أقصى عدد صور في معرض الدكتور
+DOCTOR_SLOTS = 4
+DOCTOR_TILE_H = 300
+GALLERY_MAX = 6
 
 
 def doc_photo_html(name, rel, size=112):
@@ -8219,7 +7958,6 @@ def doc_photo_html(name, rel, size=112):
 
 
 def doctor_profile_card(doctor, display_name=None, subline=""):
-    """كارت بيبيّن كل تفاصيل الدكتور: صورته، خبرته، مجالاته، نبذة عنه ومعرض صوره."""
     did = int(doctor["id"])
     name = f"{doctor['title'] or ''} {display_name or doctor['name']}".strip()
     exp = int(doctor["experience_years"] or 0)
@@ -8270,7 +8008,6 @@ def doctor_profile_card(doctor, display_name=None, subline=""):
 
 
 def doctor_photos_ui(doctor_id, key):
-    """رفع صورة البروفايل ومعرض الصور (للدكتور نفسه وللأدمن)."""
     doc = one("SELECT name, photo_path FROM doctors WHERE id=?", (doctor_id,))
     if not doc:
         return
@@ -8333,10 +8070,6 @@ def doctor_photos_ui(doctor_id, key):
 
 
 def doctor_showcase(ads):
-    """
-    مكان الدكاتره في الداشبورد (زي مكان الإعلانات بس للدكاتره).
-    الأول إعلانات الأدمن اللي مكانها "Doctors section"، وبعدها الدكاتره اللي ليهم صور، وبعدها باقي الدكاتره.
-    """
     doctors = read(
         """SELECT * FROM (
                SELECT doctors.*, (SELECT COUNT(*) FROM courses c
@@ -8614,9 +8347,6 @@ def edit_doctor_profile():
             st.success("Profile updated!")
 
 
-# =====================================================
-# 14. ADMIN: ACCESS CONTROL & DELETE HELPERS
-# =====================================================
 
 def is_admin():
     user = current_user()
@@ -8634,7 +8364,6 @@ def admin_only(fn):
 
 
 def delete_doctor_record(doctor_id):
-    # إعلانات الدكتور بتتمسح، وتدريباته بتفضل بس من غير دكتور
     for row in read("SELECT id FROM ads WHERE doctor_id=?", (doctor_id,)).itertuples():
         delete_ad(int(row.id))
     row = one("SELECT photo_path FROM doctors WHERE id=?", (doctor_id,))
@@ -8666,9 +8395,6 @@ def delete_user(user_id):
     write("DELETE FROM users WHERE id=?", (user_id,))
 
 
-# =====================================================
-# 15. ADMIN: DASHBOARD
-# =====================================================
 
 def insight_chart(df, index_col):
     if df.empty:
@@ -8767,9 +8493,6 @@ def admin_dashboard():
         st.dataframe(users, use_container_width=True, hide_index=True)
 
 
-# =====================================================
-# 16. ADMIN: TRAININGS
-# =====================================================
 
 @admin_only
 def admin_trainings_screen():
@@ -8881,15 +8604,12 @@ def admin_requests_screen():
     st.download_button("Export CSV", export.to_csv(index=False).encode("utf-8-sig"),
                        "requests.csv", "text/csv")
     _pk = f"_more_areq2_{training_id}_{status_filter}"
-    _shown, _left = _paged_cards(rows, _pk)          # أول 12 طلب بس، والباقي بزرار Show more
+    _shown, _left = _paged_cards(rows, _pk)
     for _, e in _shown.iterrows():
         request_card(e, doctor_id=None, prefix="areq2")
     _more_button(_pk, _left)
 
 
-# =====================================================
-# 17. ADMIN: DOCTORS
-# =====================================================
 
 def doctor_form(form_key, doctor=None):
     c = doctor or {}
@@ -9000,9 +8720,6 @@ def admin_doctors_screen():
         st.rerun()
 
 
-# =====================================================
-# 18. ADMIN: STUDENTS
-# =====================================================
 
 @admin_only
 def admin_students_screen():
@@ -9146,9 +8863,6 @@ def admin_students_screen():
             st.rerun()
 
 
-# =====================================================
-# 19. ADMIN: USERS
-# =====================================================
 
 @admin_only
 def admin_users_screen():
@@ -9206,9 +8920,6 @@ def admin_users_screen():
         st.rerun()
 
 
-# =====================================================
-# 20. ADMIN: TRACKS
-# =====================================================
 
 @admin_only
 def admin_tracks_screen():
@@ -9256,9 +8967,6 @@ def admin_tracks_screen():
             st.rerun()
 
 
-# =====================================================
-# 9B. PLAYLIST PAGE, CHANNEL, STUDENT DASHBOARD & ADS
-# =====================================================
 
 def get_training(training_id):
     df = list_trainings(include_hidden=True)
@@ -9267,7 +8975,6 @@ def get_training(training_id):
 
 
 def cover_banner(tid, title, rel, subtitle="", chips_html="", height=250):
-    """أول حاجة في صفحة البلاي ليست: صورة الغلاف بعنوان البلاي ليست فوقها."""
     uri = image_data_uri(rel) if rel else None
     layers = f'url("{uri}")' if uri else "linear-gradient(135deg, #4C1D95, #7C3AED)"
     md(f"""
@@ -9285,7 +8992,6 @@ def cover_banner(tid, title, rel, subtitle="", chips_html="", height=250):
 
 
 def playlist_card(course, prefix, mine=None):
-    """كارت بلاي ليست: الصورة الأول (هي نفسها بوتون)، وتحتها المعلومات وحالة الوصول والتقدم والحفظ."""
     tid = int(course["id"])
     n = int(course.get("videos") or 0)
     with st.container(key=f"plcard_{prefix}_{tid}"):
@@ -9309,7 +9015,6 @@ def _pdf_bytes(path_str, mtime):
 
 
 def lesson_resources(video):
-    """تبويب Resources: ملف الـ PDF المرفق مع الدرس (تحميل وقراءة جوه الصفحة)."""
     rel, name = pdf_of(video)
     vid = int(video["id"])
     path = media_path(rel) if rel else None
@@ -9372,7 +9077,6 @@ def playlist_row(video, training, current_id, locked, watched=frozenset()):
                 st.rerun()
 
 
-# ---------- المتابعة / المفضلة / الإشعارات / الملاحظات / التقييم ----------
 
 def log_action(action, details=""):
     user = current_user() or {}
@@ -9440,7 +9144,6 @@ def toggle_favorite(student_id, course_id):
 
 
 def fav_button(sid, tid, key):
-    """زرار القلب: على كروت البلاي ليست دايرة فوق الغلاف، وعلى كارت الأوف لاين كبسولة. المفتاح بيتغير مع الحالة (__on) عشان الـ CSS يلوّنه."""
     fav = tid in favorite_ids(sid)
     st.button("Saved" if fav else "Save", key=f"{key}{'__on' if fav else ''}",
               icon=":material/favorite:" if fav else ":material/favorite_border:",
@@ -9611,10 +9314,6 @@ def reviews_block(tid):
 
 
 def training_page():
-    """
-    صفحة البلاي ليست زي اليوتيوب: صورة الغلاف الأول، وبعدين المشغّل وقايمة الفيديوهات.
-    الطالب مبيشوفش الفيديوهات غير لما الأدمن يقبل طلبه. الأدمن ودكتور البلاي ليست دايماً يشوفوا.
-    """
     user = current_user()
     role = user.get("role")
     training = get_training(st.session_state.get("training_id") or 0)
@@ -9804,7 +9503,6 @@ def training_page():
 
 
 def channel_page():
-    """بلاي ليستس الدكتور: كل تدريباته كبلاي ليستس."""
     user = current_user()
     doctor = one("SELECT * FROM doctors WHERE id=?", (st.session_state.get("channel_id") or 0,))
 
@@ -9837,7 +9535,6 @@ def channel_page():
                 playlist_card(course, "ch", mine)
 
 
-# ---------- داشبورد الطالب: مساحات إعلانية ----------
 
 PLACEMENTS = {
     "hero": "Hero banner (big, changes by itself, top of the dashboard)",
@@ -9861,7 +9558,6 @@ def slot_placeholder(label, height, gap=0):
 
 
 def slot_items(ads, placement, pool, limit):
-    """إعلانات المكان ده، ولو مفيش بنكمل بصور التدريبات (اللي ليها غلاف)."""
     items = []
     if not ads.empty:
         for _, a in ads[ads["placement"].fillna("hero") == placement].iterrows():
@@ -9883,11 +9579,6 @@ def open_item(item):
 
 
 def plan_dashboard_ads(ads, covers):
-    """
-    6 أماكن إعلان: هيرو (بيتغير) + 2 جانبي + 3 شريط.
-    الإعلانات بتتحط في مكانها حسب الـ placement، والفاضي بيتكمّل من الإعلانات الزيادة ثم أغلفة التدريبات.
-    اللي يفضل فاضي بيظهر كمكان إعلان نضيف (None).
-    """
     hero = slot_items(ads, "hero", [], 5)
     side = slot_items(ads, "side", [], 99)
     strip = slot_items(ads, "strip", [], 99)
@@ -9907,7 +9598,6 @@ def plan_dashboard_ads(ads, covers):
 
 
 def _hero_body(hero, height=300):
-    """الهيرو بيتغير لوحده كل HERO_SECONDS، وPrev / Next بيحركوه يدوي."""
     n = len(hero)
     i = (int(time.time() // HERO_SECONDS) + st.session_state.get("hero_offset", 0)) % n
     item = hero[i]
@@ -9928,7 +9618,6 @@ hero_carousel = (st.fragment(run_every=HERO_SECONDS)(_hero_body)
 
 
 def inner_ad_slot(key, height=130, offset=0):
-    """إعلان داخلي (صفحة التدريبات، صفحة البلاي ليست، آخر الداشبورد). لو مفيش إعلانات مبيظهرش حاجة."""
     items = slot_items(list_ads(), "inner", [], 6)
     if not items:
         return
@@ -9937,11 +9626,10 @@ def inner_ad_slot(key, height=130, offset=0):
         open_item(item)
 
 
-STRIP_H = 240   # ارتفاع صف الإعلانات التلاتة اللي تحت الهيرو
+STRIP_H = 240
 
 
 def dash_hero(user, student, stats, recs, cont):
-    """هيرو الداشبورد: التحية + الأرقام المهمة في مكان واحد (بدل البانر وصف الكروت)."""
     now = datetime.now()
     greet = "Good morning" if now.hour < 12 else "Good afternoon" if now.hour < 18 else "Good evening"
     first = (str(user.get("name") or "").strip().split(" ") or [""])[0]
@@ -9979,7 +9667,6 @@ def dash_hero(user, student, stats, recs, cont):
 
 
 def student_dashboard():
-    """داشبورد الطالب: مساحات إعلانية (هيرو + جانبية + شريط) + بلاي ليستس مناسبة + الدكاترة."""
     user = current_user()
     student = get_student(user["id"])
     if not student:
@@ -10001,9 +9688,8 @@ def student_dashboard():
     cont = continue_items(student["id"])
     dash_hero(user, student, stats, recs, cont)
 
-    # --- 6 أماكن إعلانات: هيرو + 2 جانبي، وتحتهم 3 في صف ---
     hero, side, strip = plan_dashboard_ads(ads, with_cover)
-    HERO_H = 380   # ارتفاع الإعلان الكبير (الجانبيين بياخدوا نص الارتفاع ده)
+    HERO_H = 380
     left, right = st.columns([2, 1], gap="medium")
     with left:
         if hero:
@@ -10011,7 +9697,7 @@ def student_dashboard():
         else:
             slot_placeholder("Main banner", HERO_H)
     with right:
-        each = (HERO_H + (62 if len(hero) > 1 else 0) - 14) // 2   # 14 = المسافة بين الإعلانين
+        each = (HERO_H + (62 if len(hero) > 1 else 0) - 14) // 2
         for j, it in enumerate(side):
             if it:
                 if ad_button(f"side_{j}", it, each):
@@ -10217,9 +9903,6 @@ def admin_ads_screen():
                 st.rerun()
 
 
-# =====================================================
-# 13A. SIDEBAR (أيقونات Material + اسم الصفحة، وزرار يطويها لشريط رفيع)
-# =====================================================
 
 NAV_ICONS = {
     "Saved": "favorite", "Wallet": "account_balance_wallet", "Notifications": "notifications", "Payments": "payments", "Coupons": "sell", "Activity": "history", "Backup": "backup",
@@ -10239,7 +9922,6 @@ def toggle_nav():
 
 
 def side_progress(user):
-    """كارت التقدم اللي تحت السايدبار: (العنوان، المنجز، الإجمالي)."""
     role = user.get("role")
     if role == "admin":
         row = one("SELECT COUNT(*) AS t, SUM(status='Active') AS a FROM courses")
@@ -10271,32 +9953,32 @@ section[data-testid="stSidebar"] { --sb-ink: #475569; --sb-strong: #0F172A; --sb
 SIDEBAR_ICONS_CSS = """
 <style>
 @import url('https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&display=swap');
-/*VARS*/
+
 @keyframes sbLand { from { box-shadow: 0 0 0 0 rgba(232,121,249,0.75), 0 0 16px rgba(217,70,239,0.38); } to { box-shadow: 0 0 0 14px rgba(232,121,249,0), 0 0 16px rgba(217,70,239,0.38); } }
 
-/* السايدبار = مسار مدار: خط رفيع بيعدّي ورا الأيقونات، والصفحة الحالية محطة منوّرة على المسار */
+
 html body [class*="st-key-side_panel"] { gap: 4px !important; }
 html body [class*="st-key-side_panel"] > div { animation: none !important; }
 
-/* الشعار والاسم */
+
 html body section[data-testid="stSidebar"] .side-brand { gap: 13px; padding: 8px 6px 18px; margin-bottom: 8px; border-bottom: 1px solid var(--sb-line); }
 html body section[data-testid="stSidebar"] .side-logo { width: 46px; height: 46px; border-radius: 15px; animation: none !important; box-shadow: 0 0 0 1px var(--sb-dotline) !important; }
 html body section[data-testid="stSidebar"] .side-logo::after { display: none !important; animation: none !important; }
 html body section[data-testid="stSidebar"] .side-brand-text b { font-family: 'Sora', 'Inter', 'Cairo', sans-serif; font-size: 21px; font-weight: 800; letter-spacing: -0.03em; color: var(--sb-strong) !important; }
 html body section[data-testid="stSidebar"] .side-brand-text span { font-size: 12px; letter-spacing: 0; text-transform: none; color: var(--sb-ink) !important; opacity: 0.85; }
 
-/* عناوين المجموعات */
+
 html body section[data-testid="stSidebar"] .side-group { font-family: 'Sora', 'Inter', 'Cairo', sans-serif; font-size: 12.5px; font-weight: 600; letter-spacing: 0.01em; text-transform: none;
     color: var(--sb-ink) !important; margin: 22px 8px 8px 8px; }
 html body section[data-testid="stSidebar"] .side-group::after { background: linear-gradient(90deg, var(--sb-line), transparent); }
 
-/* المسار */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"] { position: relative; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"]::before { content: ""; position: absolute; left: 20px; top: -2px; bottom: -2px; width: 2px;
     border-radius: 2px; background: var(--sb-rail); pointer-events: none; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class]::before { background: linear-gradient(180deg, #8B5CF6, #E879F9); box-shadow: 0 0 10px rgba(217,70,239,0.5); }
 
-/* الصف */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button { min-height: 48px !important; padding: 0 12px 0 53px !important; gap: 0 !important; position: relative !important; border-radius: 14px !important; background: transparent !important;
     border: none !important; box-shadow: none !important; justify-content: flex-start !important; overflow: visible !important; transform: none !important;
     transition: background 0.2s ease; }
@@ -10304,20 +9986,20 @@ html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button:focus-visible { outline: 2px solid #A78BFA !important; outline-offset: 2px !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button > div { flex: 1; justify-content: flex-start !important; text-align: left !important; width: auto !important; min-width: 0; }
 
-/* الأيقونة: دايرة فاضية على المسار */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button [data-testid="stIconMaterial"] { width: 36px !important; height: 36px !important; flex: none; position: absolute !important; left: 3px !important; top: 50% !important; margin: -18px 0 0 0 !important; display: flex !important; align-items: center; justify-content: center;
     box-sizing: border-box; border-radius: 50% !important; font-size: 19px !important; color: var(--sb-ink) !important; background: var(--sb-dot) !important;
     border: 1px solid var(--sb-dotline) !important; box-shadow: none !important; transform: none !important;
     font-variation-settings: 'FILL' 0, 'wght' 350, 'GRAD' 0, 'opsz' 24; transition: border-color 0.2s ease, color 0.2s ease; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { border-color: #A78BFA !important; color: var(--sb-strong) !important; background: var(--sb-dot) !important; transform: none !important; }
 
-/* الاسم */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button p { font-family: 'Inter', 'Cairo', sans-serif !important; font-size: 14px !important; font-weight: 500 !important; letter-spacing: 0 !important;
     color: var(--sb-ink) !important; text-align: left !important; padding: 0 !important; margin: 0 !important;
     white-space: nowrap !important; overflow: hidden !important; text-overflow: ellipsis !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class] button:hover:not(:disabled) p { color: var(--sb-strong) !important; }
 
-/* الصفحة الحالية: محطة منوّرة + صف مضيء */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button:hover:not(:disabled), html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button:focus, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button:active {
     background: linear-gradient(90deg, var(--sb-row), transparent 92%) !important; border: none !important; box-shadow: none !important; backdrop-filter: none !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class] button::before { display: none !important; }
@@ -10327,7 +10009,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"]
     font-variation-settings: 'FILL' 1, 'wght' 500, 'GRAD' 0, 'opsz' 24;
     box-shadow: 0 0 0 4px var(--sb-halo), 0 0 16px rgba(217,70,239,0.38) !important; animation: sbLand 0.9s ease-out 1; }
 
-/* كارت التقدم: حلقة */
+
 html body section[data-testid="stSidebar"] .side-card { display: flex; align-items: center; gap: 14px; margin: 18px 2px 8px; padding: 14px; border-radius: 18px; background: var(--sb-card); border: 1px solid var(--sb-line); }
 html body section[data-testid="stSidebar"] .sc-ring { flex: none; position: relative; width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     background: conic-gradient(from 0deg, #8B5CF6, #E879F9 calc(var(--p) * 1%), var(--sb-track) 0); }
@@ -10337,7 +10019,7 @@ html body section[data-testid="stSidebar"] .sc-text { display: flex; flex-direct
 html body section[data-testid="stSidebar"] .sc-text b { font-family: 'Sora', 'Inter', sans-serif; font-size: 15px; font-weight: 700; color: var(--sb-strong) !important; }
 html body section[data-testid="stSidebar"] .sc-text span { font-size: 12px; line-height: 1.3; color: var(--sb-ink) !important; }
 
-/* أزرار الأدوات اللي تحت: هادية وبإطار رفيع */
+
 html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button { background: transparent !important; border: 1px solid var(--sb-line) !important; border-radius: 12px !important;
     box-shadow: none !important; min-height: 42px !important; transform: none !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button:hover:not(:disabled) { background: var(--sb-hover) !important; border-color: #A78BFA !important; transform: none !important; }
@@ -10346,14 +10028,14 @@ html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button:hover:
 html body section[data-testid="stSidebar"] [class*="st-key-tool_logout"] button:hover:not(:disabled) { background: rgba(248,113,113,0.14) !important; border-color: #F87171 !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-tool_logout"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { color: #F87171 !important; }
 
-/* الوضع المصغّر: مسار في النص وأيقونات بس */
+
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button { padding: 0 !important; justify-content: center !important; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button p, html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button > div { font-size: 0 !important; line-height: 0 !important; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class] button [data-testid="stIconMaterial"] { left: 50% !important; margin: -18px 0 0 -18px !important; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"]::before { left: 50%; margin-left: -1px; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-card { display: none !important; }
 
-/* عدّاد الإشعارات والطلبات: فقاعة على يمين الصف بدل الرقم اللي كان بين قوسين */
+
 html body section[data-testid="stSidebar"] [class*="st-key-navb_"] { position: relative; gap: 0 !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-navb_"] > div:has(.nav-badge) { position: absolute !important; right: 12px; top: 50%; transform: translateY(-50%); width: auto !important; z-index: 4; pointer-events: none; }
 html body section[data-testid="stSidebar"] .nav-badge { display: inline-block; min-width: 22px; height: 22px; padding: 0 7px; box-sizing: border-box; border-radius: 999px;
@@ -10361,7 +10043,7 @@ html body section[data-testid="stSidebar"] .nav-badge { display: inline-block; m
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-navb_"] > div:has(.nav-badge) { right: 22px; top: 8px; transform: none; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .nav-badge { min-width: 10px; width: 10px; height: 10px; padding: 0; font-size: 0; line-height: 0; box-shadow: 0 0 0 2px var(--sb-dot); }
 
-/* كارت المستخدم */
+
 html body section[data-testid="stSidebar"] .side-me { display: flex; align-items: center; gap: 12px; margin: 14px 2px 8px; padding: 10px 12px; border-radius: 16px; border: 1px solid var(--sb-line); }
 html body section[data-testid="stSidebar"] .side-me-av { width: 38px; height: 38px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     background: linear-gradient(135deg, #7C3AED, #D946EF); color: #FFFFFF; font: 800 15px 'Sora', 'Inter', sans-serif; }
@@ -10371,10 +10053,10 @@ html body section[data-testid="stSidebar"] .side-me-text span { font-size: 12px;
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-me { justify-content: center; padding: 8px 0; border-color: transparent; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-me-text { display: none; }
 
-/* عدّاد Saved هادي (مش تنبيه) */
+
 html body section[data-testid="stSidebar"] .nav-badge.soft { background: transparent; border: 1px solid var(--sb-dotline); color: var(--sb-ink); line-height: 20px; }
 
-/* كارت Continue watching */
+
 html body section[data-testid="stSidebar"] .side-cont-h { font-family: 'Sora', 'Inter', 'Cairo', sans-serif; font-size: 12.5px; font-weight: 600; color: var(--sb-ink) !important; margin: 20px 8px 8px; }
 html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button { position: relative !important; min-height: 60px !important; padding: 10px 14px 10px 62px !important; justify-content: flex-start !important;
     border-radius: 16px !important; background: linear-gradient(135deg, rgba(124,58,237,0.34), rgba(217,70,239,0.18)) !important; border: 1px solid var(--sb-line) !important;
@@ -10390,7 +10072,7 @@ html body section[data-testid="stSidebar"] .side-cont-bar { flex: 1; height: 4px
 html body section[data-testid="stSidebar"] .side-cont-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #8B5CF6, #E879F9); }
 html body section[data-testid="stSidebar"] .side-cont-meta span { font-size: 11.5px; color: var(--sb-ink) !important; white-space: nowrap; }
 
-/* من غير خلفيات للأيقونات والأرقام، والنص أقرب للأيقونة */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class]::before { left: 4px; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button { padding: 0 12px 0 46px !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button [data-testid="stIconMaterial"] { width: 24px !important; height: 24px !important; left: 12px !important; margin: -12px 0 0 0 !important; background: transparent !important; border: none !important;
@@ -10407,7 +10089,7 @@ html body section[data-testid="stSidebar"] .side-me-av { background: transparent
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class][class]::before { left: 50% !important; margin-left: -1px; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-nav_"][class][class][class][class] button [data-testid="stIconMaterial"] { left: 50% !important; margin: -12px 0 0 -12px !important; }
 
-/* ===== السايدبار v2: الصفحة الحالية كبسولة زجاجية + كروت زجاج ===== */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button:hover:not(:disabled), html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button:focus, html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"][class][class][class] button:active {
     background: var(--sb-pill) !important; border: none !important; box-shadow: inset 0 0 0 1px var(--sb-pill-line), inset 0 1px 0 rgba(255,255,255,0.18) !important;
     -webkit-backdrop-filter: blur(14px) saturate(170%) !important; backdrop-filter: blur(14px) saturate(170%) !important; }
@@ -10416,7 +10098,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-tool_"] button { back
     -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 html body section[data-testid="stSidebar"] [class*="st-key-cont_side_btn"] button { background: linear-gradient(145deg, rgba(139,92,246,0.32), rgba(217,70,239,0.14)) !important;
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.18) !important; -webkit-backdrop-filter: blur(14px) saturate(170%); backdrop-filter: blur(14px) saturate(170%); }
-/* كارت المحفظة: بيفتح صفحة Wallet */
+
 html body section[data-testid="stSidebar"] .sw-card { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding: 12px 14px; border-radius: 16px; }
 html body section[data-testid="stSidebar"] .sw-k { display: block; font-size: 12px; color: var(--sb-ink) !important; }
 html body section[data-testid="stSidebar"] .sw-bal { display: block; margin-top: 2px; font: 800 19px/1.1 'Sora', 'Inter', sans-serif; color: var(--sb-strong) !important; }
@@ -10427,7 +10109,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_wallet_btn"] but
 html body section[data-testid="stSidebar"] [class*="st-key-side_wallet"]:hover .sw-card, html body section[data-testid="stSidebar"] [class*="st-key-me_wrap"]:hover .side-me { border-color: rgba(196,181,253,0.42) !important; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .sw-card, html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_wallet"] { display: none !important; }
 
-/* ===== كروت السايدبار الصغيرة: نفس الحجم والمسافات والخطوط ===== */
+
 html body section[data-testid="stSidebar"] .side-card, html body section[data-testid="stSidebar"] .sw-card, html body section[data-testid="stSidebar"] .side-me { display: flex; align-items: center; box-sizing: border-box; min-height: 52px; margin: 8px 2px 0 !important; padding: 8px 12px !important; border-radius: 14px !important; }
 html body section[data-testid="stSidebar"] .side-card { gap: 11px; }
 html body section[data-testid="stSidebar"] .sc-ring { width: 38px; height: 38px; }
@@ -10447,7 +10129,7 @@ html body section[data-testid="stSidebar"] .side-me-text span { font-size: 11.5p
 html body section[data-testid="stSidebar"] .side-cont-h { margin: 14px 8px 6px; font-size: 12px; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .side-me { justify-content: center; min-height: 44px; padding: 6px 0 !important; border-color: transparent !important; }
 
-/* ===== دوك الأدوات: كبسولة واحدة فيها (تصغير المنيو، الدارك واللايت، الخروج) ===== */
+
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] { margin-top: 10px; padding: 4px; gap: 0 !important; border-radius: 16px; background: var(--sb-tool); box-shadow: inset 0 0 0 1px var(--sb-line), inset 0 1px 0 rgba(255,255,255,0.08); }
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"] { gap: 4px !important; flex-wrap: nowrap; }
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button, html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button:focus:not(:hover):not(:active), html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class] button:active { min-height: 38px !important; height: 38px; padding: 0 !important; border-radius: 12px !important;
@@ -10461,7 +10143,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"] { flex-direction: column; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stColumn"] { width: 100% !important; min-width: 0 !important; flex: 1 1 auto !important; }
 
-/* ===== إصلاح التداخل + سايدبار أكثر إحكاماً + أسفل ثابت (حساب + أدوات) ===== */
+
 html body section[data-testid="stSidebar"] [data-testid="stMarkdown"], html body section[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] { margin-bottom: 0 !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"][class][class][class][class] button { min-height: 42px !important; }
 html body section[data-testid="stSidebar"] .side-group { margin: 16px 8px 6px 8px; }
@@ -10500,7 +10182,7 @@ SIDEBAR_POLISH_CSS = """
 @keyframes sbArrow { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(4px); } }
 @keyframes sbToast { from { opacity: 0; transform: translateY(14px) scale(0.96); } to { opacity: 1; transform: none; } }
 
-/* ===== 1) الفراغ: الشريط بيتمدد لآخر الشاشة، والحساب والأدوات لازقين في الأرض ===== */
+
 html body section[data-testid="stSidebar"] [data-testid="stSidebarContent"] { display: flex !important; flex-direction: column; }
 html body section[data-testid="stSidebar"] [data-testid="stSidebarContent"] div:has([class*="st-key-side_panel"]) { display: flex !important; flex-direction: column; flex: 1 0 auto; min-height: 0; }
 html body section[data-testid="stSidebar"] [data-testid="stSidebarUserContent"] { padding-bottom: 0 !important; }
@@ -10508,7 +10190,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_panel"] { flex: 
 html body section[data-testid="stSidebar"] [class*="st-key-side_panel"] > div:has(> [class*="st-key-side_bottom"]) { margin-top: auto !important; position: sticky; bottom: 0; z-index: 20; }
 html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"] { margin-top: auto !important; padding: 14px 2px 8px !important; }
 
-/* ===== 2) الدوك: التلات أزرار متساويين ومتمركزين بفواصل رفيعة ===== */
+
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] { padding: 5px !important; border-radius: 18px !important; background: var(--sb-tool);
     box-shadow: inset 0 0 0 1px var(--sb-line), inset 0 1px 0 rgba(255,255,255,0.08); }
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"] { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 4px !important; align-items: stretch; }
@@ -10530,7 +10212,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_logout"][class][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] { animation: none !important; transform: translateX(3px); color: #F87171 !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [class*="st-key-tool_"][class][class] button:active:not(:disabled) [data-testid="stIconMaterial"] { transform: scale(0.82); }
 
-/* ===== 3) كارت الحساب والمحفظة ===== */
+
 html body section[data-testid="stSidebar"] .acct { transition: box-shadow 0.3s ease, border-color 0.3s ease; }
 html body section[data-testid="stSidebar"] .side-me-av { border-color: #A78BFA !important; animation: sbAv 3.2s ease-out infinite; }
 html body section[data-testid="stSidebar"] .sw-go::after { content: "\\2192"; display: inline-block; margin-left: 6px; transition: transform 0.25s ease; }
@@ -10538,7 +10220,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([clas
 html body section[data-testid="stSidebar"] .sw-bal { transition: transform 0.3s ease; display: inline-block; transform-origin: left; }
 html body section[data-testid="stSidebar"] [class*="st-key-side_acct"]:has([class*="st-key-side_wallet_btn"]:hover) .sw-bal { transform: scale(1.06); }
 
-/* ===== 4) حركة القايمة ===== */
+
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"] button p { transition: transform 0.25s ease; }
 html body section[data-testid="stSidebar"] [class*="st-key-nav_"] button:hover:not(:disabled) p { transform: translateX(3px); }
 html body section[data-testid="stSidebar"] .nav-badge:not(.soft) { animation: sbBadge 2s ease-out infinite; }
@@ -10554,11 +10236,11 @@ html body section[data-testid="stSidebar"] .side-card:hover { transform: transla
 
 EXTRA_MOTION_CSS = """
 <style>
-/* ===== حركة الصفحة الرئيسية والكروت ===== */
+
 html body .stApp [class*="st-key-tcard_"] { transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.3s ease, border-color 0.3s ease !important; }
 html body .stApp [class*="st-key-tcard_"]:hover { transform: translateY(-5px) !important; box-shadow: 0 26px 48px -24px rgba(124,58,237,0.65) !important; }
 
-/* أماكن الإعلانات: حدود منوّرة بتلف بالراحة + رفع خفيف */
+
 html body .stApp .ad-slot { transition: transform 0.3s ease, box-shadow 0.3s ease; }
 html body .stApp .ad-slot::before { content: ""; position: absolute; inset: 0; padding: 1px; border-radius: inherit; pointer-events: none;
     background: conic-gradient(from var(--sbang), rgba(167,139,250,0.04), rgba(167,139,250,0.7), rgba(217,70,239,0.45), rgba(167,139,250,0.04) 70%);
@@ -10566,7 +10248,7 @@ html body .stApp .ad-slot::before { content: ""; position: absolute; inset: 0; p
     mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: sbAng 7s linear infinite; }
 html body .stApp .ad-slot:hover { transform: translateY(-4px); box-shadow: 0 22px 44px -22px rgba(124,58,237,0.6); }
 
-/* الشارات والجرس والإشعارات */
+
 html body .stApp .tag { transition: transform 0.2s ease, background 0.2s ease; }
 html body .stApp .tag:hover { transform: translateY(-2px) scale(1.04); }
 html body .stApp [class*="st-key-top_bell"] button:hover:not(:disabled) [data-testid="stIconMaterial"] { animation: mWiggle 0.6s ease !important; }
@@ -10587,8 +10269,7 @@ html body .stApp div[data-baseweb="input"]:focus-within { box-shadow: 0 0 0 3px 
 
 SIDEBAR_PILL_CSS = """
 <style>
-/* صفوف السايدبار: HTML نضيف (أيقونة SVG خط رفيع + الاسم + العداد) وفوقها زرار شفاف بيعمل الضغط.
-   مفيش اعتماد على أيقونات ستريمليت ولا على الـ CSS القديم. */
+
 html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] { position: relative; gap: 0 !important; margin: 2px 0 !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] > div { animation: none !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-navrow_"] [data-testid="stMarkdown"],
@@ -10613,7 +10294,7 @@ html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .nv-lb { display: none; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .nv-bd { position: absolute; right: 12px; top: 5px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
 
-/* عناوين المجموعات: حروف كبيرة صغيرة ومتباعدة زي الصورة */
+
 html body section[data-testid="stSidebar"] .side-group[class] { font: 600 11px 'Inter', 'Cairo', sans-serif !important; letter-spacing: .16em; text-transform: uppercase;
     color: var(--sb-ink) !important; opacity: .7; margin: 18px 14px 6px !important; }
 html body section[data-testid="stSidebar"] .side-group[class]::after { display: none !important; }
@@ -10623,7 +10304,7 @@ html body section[data-testid="stSidebar"] .side-group[class]::after { display: 
 
 SIDEBAR_SWITCH_CSS = """
 <style>
-/* ===== أنيميشن تبديل الصفحة في الشريط الجانبي: الصف اللي بيتفعّل بيعمل pop، الأيقونة بتلف وتنط، الاسم بينزلق، ولمعة بتعدّي ===== */
+
 @keyframes sbOnPop { 0% { transform: scale(.93); } 55% { transform: scale(1.04); } 100% { transform: scale(1); } }
 @keyframes sbOnIcon { 0% { transform: scale(.55) rotate(-24deg); } 55% { transform: scale(1.3) rotate(10deg); } 80% { transform: scale(.95) rotate(-3deg); } 100% { transform: none; } }
 @keyframes sbOnLabel { from { transform: translateX(-10px); opacity: .25; } to { transform: none; opacity: 1; } }
@@ -10637,7 +10318,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class*="__o
     content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
     background: linear-gradient(105deg, transparent 30%, __SHINE__ 50%, transparent 70%); background-size: 250% 100%;
     animation: sbOnShine .8s ease-out .1s both; }
-/* هوفر القايمة: الأيقونة بتميل وتكبر والاسم بيتزحزح، والعدّاد (غير الهادي) بينبض */
+
 @keyframes sbBdPing { 0% { box-shadow: 0 0 0 0 rgba(192,132,252,.55); } 100% { box-shadow: 0 0 0 8px rgba(192,132,252,0); } }
 html body section[data-testid="stSidebar"] .nv-ic svg { transition: transform .35s cubic-bezier(.3,1.4,.5,1); }
 html body section[data-testid="stSidebar"] .nv-lb { transition: transform .25s ease; }
@@ -10670,7 +10351,7 @@ _NAV_GLIDE_JS = r"""
       var lb = on.querySelector('.nv-lb');
       return { label: lb ? lb.textContent : '', rect: on.getBoundingClientRect() };
     }
-    function glide(from, to) {            // كبسولة منوّرة بتنزلق من الصف القديم للجديد وبتتمطّط في النص
+    function glide(from, to) {
       var g = D.createElement('div');
       g.style.cssText = 'position:fixed;z-index:1000;pointer-events:none;border-radius:999px;will-change:transform,opacity;' +
         'left:' + to.left + 'px;top:' + to.top + 'px;width:' + to.width + 'px;height:' + to.height + 'px;' +
@@ -10685,7 +10366,7 @@ _NAV_GLIDE_JS = r"""
       a.onfinish = function () { try { g.remove(); } catch (e) {} };
       P.setTimeout(function () { try { g.remove(); } catch (e) {} }, 1000);
     }
-    function intro() {                     // أول ظهور للشريط: العناصر بتدخل واحد ورا التاني (مرة واحدة بس)
+    function intro() {
       if (P.__gxIntro) return;
       var els = D.querySelectorAll('section[data-testid="stSidebar"] .side-brand, section[data-testid="stSidebar"] .nv-row:not(.dk-row), section[data-testid="stSidebar"] .side-group, section[data-testid="stSidebar"] .side-card');
       if (!els.length) return;
@@ -10703,7 +10384,7 @@ _NAV_GLIDE_JS = r"""
       if (lastLabel !== null && c.label !== lastLabel && lastRect && Math.abs(lastRect.top - c.rect.top) > 1) glide(lastRect, c.rect);
       lastLabel = c.label; lastRect = c.rect;
     }
-    new P.MutationObserver(function (recs) {   // بنتابع تغييرات السايدبار بس، وبحد أقصى مرة كل فريم
+    new P.MutationObserver(function (recs) {
       if (raf) return;
       for (var i = 0; i < recs.length && i < 60; i++) {
         var t = recs[i].target;
@@ -10717,7 +10398,6 @@ _NAV_GLIDE_JS = r"""
 
 
 def _nav_glide_watch():
-    """بيركّب (مرة واحدة) كبسولة بتنزلق بين صفوف السايدبار لما الصفحة تتبدل."""
     if st.session_state.get("_nav_js"):
         return
     st.session_state["_nav_js"] = True
@@ -10741,7 +10421,6 @@ _CHEV_ICON = ("url(\"data:image/svg+xml," + urllib.parse.quote(
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'>"
     "<path d='M8 9l4-4 4 4'/><path d='M16 15l-4 4-4-4'/></svg>") + "\")")
 
-# أيقونات خط رفيع (1.5) بنفس ستايل أيقونات القايمة
 _DOCK_ICONS = {
     "sun": '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
     "logout": '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 7.5L20.5 12 16 16.5"/><path d="M20.5 12H9"/>',
@@ -10758,7 +10437,7 @@ def _dock_row_html(icon, label, extra=""):
 
 SIDEBAR_BOTTOM_CSS = """
 <style>
-/* ===== الأسفل على ستايل الصورة: صف Night mode بزرار سويتش، وصف Collapse / Log out بأيقونات خط رفيع، وتحتهم خط فاصل وحساب بسيط ===== */
+
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"][class][class] { padding: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; gap: 2px !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"][class] { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 2px !important; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) [class*="st-key-side_dock"] [data-testid="stHorizontalBlock"][class] { grid-template-columns: 1fr !important; }
@@ -10780,7 +10459,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-dockrow_theme"]:has(b
 html body section[data-testid="stSidebar"] [class*="st-key-dockrow_collapse"]:has(button:hover) .nv-ic svg { transform: translateX(-2px); }
 html body section[data-testid="stSidebar"] [class*="st-key-dockrow_logout"]:has(button:hover) .nv-ic svg { transform: translateX(3px); }
 
-/* زرار السويتش (Night mode) */
+
 html body section[data-testid="stSidebar"] .dk-sw { flex: none; position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--sb-track);
     box-shadow: inset 0 0 0 1px var(--sb-pill-line); transition: background .25s ease; }
 html body section[data-testid="stSidebar"] .dk-sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #FFFFFF;
@@ -10789,7 +10468,7 @@ html body section[data-testid="stSidebar"] .dk-sw.on { background: linear-gradie
 html body section[data-testid="stSidebar"] .dk-sw.on::after { transform: translateX(16px); }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .dk-sw { display: none; }
 
-/* ===== الحساب: خط فاصل فوق، المحفظة صف عادي برصيد في كبسولة، وتحتها صف الأفاتار (دايرة + نقطة أونلاين + الاسم والدور + سهمين) ===== */
+
 html body section[data-testid="stSidebar"] .acct[class] { margin: 8px 0 0 !important; padding: 10px 0 0 !important; border-radius: 0 !important; overflow: visible !important;
     background: none !important; border: 0 !important; border-top: 1px solid var(--sb-line) !important; box-shadow: none !important; }
 html body section[data-testid="stSidebar"] .acct .acct-row[class] { min-height: 0 !important; }
@@ -10817,7 +10496,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_acct__w"] [class
 html body section[data-testid="stSidebar"] [class*="st-key-side_acct__w"] [class*="st-key-me_open"] { top: 50% !important; bottom: auto !important; height: 50% !important; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .acct-me[class]::after { display: none; }
 html body section[data-testid="stSidebar"]:has([class*="st-key-side_panel__mini"]) .acct-me[class] { justify-content: center; padding: 6px 0 !important; }
-/* ===== مش ثابت فوق أي حاجة: بيتحط في آخر الشريط، ولما تنزل بيطلع بحركة (fade + رفعة) ===== */
+
 html body section[data-testid="stSidebar"] [class*="st-key-side_panel"] > div:has(> [class*="st-key-side_bottom"]) { position: static !important; bottom: auto !important; z-index: auto !important; margin-top: auto !important; }
 html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"][class] { position: static !important; z-index: auto !important; margin-top: 12px !important; padding: 10px 2px 16px !important;
     background: none !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; border-radius: 0 !important; }
@@ -10826,7 +10505,7 @@ html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"][class] 
     html body section[data-testid="stSidebar"] [class*="st-key-side_bottom"][class] { animation: sbBottomIn linear both; animation-timeline: view(); animation-range: entry 0% entry 75%; }
 }
 
-/* ===== تفاصيل إضافية: السويتش بيتمطّط وقت الضغط، السهم والكبسولة والأفاتار بيتجاوبوا مع الهوفر، ونقطة الأونلاين بتنبض ===== */
+
 @keyframes sbPing { 0% { transform: scale(1); opacity: .55; } 80%, 100% { transform: scale(2.6); opacity: 0; } }
 html body section[data-testid="stSidebar"] [class*="st-key-dockrow_theme"]:has(button:active) .dk-sw::after { width: 21px; }
 html body section[data-testid="stSidebar"] [class*="st-key-dockrow_theme"]:has(button:active) .dk-sw.on::after { transform: translateX(11px); }
@@ -10864,7 +10543,6 @@ def _sidebar_pill_css(light):
 
 
 def _nav_svg(name):
-    """أيقونة خط رفيع (1.5) من غير تعبئة، بلون النص الحالي."""
     body = _nav_body(name, False)
     body = re.sub(r"""\sfill=(["'])#000\1\sfill-opacity=(["'])0\2""", ' fill="none"', body)
     body = re.sub(r"""fill=(["'])#000\1""", 'fill="currentColor"', body)
@@ -10894,7 +10572,7 @@ def app_nav(user):
         page = menu[0]
 
     _light = st.session_state.get("theme", "dark") == "light"
-    md(SIDEBAR_ICONS_CSS.replace("/*VARS*/", SIDEBAR_VARS_LIGHT if _light else SIDEBAR_VARS_DARK))
+    md(SIDEBAR_ICONS_CSS.replace("", SIDEBAR_VARS_LIGHT if _light else SIDEBAR_VARS_DARK))
     md(SIDEBAR_POLISH_CSS)
     md(EXTRA_MOTION_CSS)
     md(_sidebar_pill_css(_light))
@@ -11003,9 +10681,8 @@ def section_of(role, page):
 
 
 def sidebar_visibility_css():
-    """السايدبار بيتحكم فيه زرار Hide menu جوه السايدبار وزرار Menu في الشريط العلوي (مش أزرار ستريمليت)."""
     if st.session_state.get("sidebar_hidden"):
-        st.session_state["sidebar_hidden"] = False   # زرار Hide اتلغى: السايدبار دايماً ظاهر
+        st.session_state["sidebar_hidden"] = False
     hidden = False
     md("""
 <style>
@@ -11025,7 +10702,7 @@ def sidebar_visibility_css():
 .stApp:has([class*="st-key-topbar"]) .block-container, .stApp:has([class*="st-key-topbar"]) .stMainBlockContainer { padding-left: 2rem !important; padding-right: 2rem !important; max-width: 100% !important; }</style>""")
     else:
         md("""<style>
-/* السايدبار مثبّت على الشمال بغض النظر عن حالة ستريمليت (مفتوح / مقفول)، والمحتوى بياخد مسافة منه */
+
 section[data-testid="stSidebar"] {
     position: fixed !important; left: 0 !important; top: 0 !important; bottom: 0 !important; height: 100vh !important;
     z-index: 999; display: block !important; visibility: visible !important; transform: none !important; margin: 0 !important;
@@ -11043,7 +10720,7 @@ section[data-testid="stSidebar"] > div, [data-testid="stSidebarContent"], [data-
 
 LIGHT_FIX_CSS = """
 <style>
-/* الوضع الفاتح: شيل كل الإطارات والخلفيات السودا حوالين الحقول والبوتونات */
+
 html body .stApp div[data-baseweb="input"], html body .stApp div[data-baseweb="base-input"], html body .stApp div[data-baseweb="textarea"] {
     background-color: #FFFFFF !important; border-color: rgba(109,40,217,0.25) !important; box-shadow: none !important; }
 html body .stApp [data-baseweb="select"] div { background-color: #FFFFFF !important; color: #1E1B2E !important; }
@@ -11061,7 +10738,7 @@ html body .stApp [data-testid="stExpander"] summary, html body .stApp [data-test
 html body .stApp [data-testid="stCheckbox"] span, html body .stApp [data-testid="stRadio"] label p { color: #1E1B2E !important; }
 html body .stApp [data-testid="stTooltipContent"], html body .stApp [role="tooltip"] { color: #1E1B2E !important; }
 
-/* ألوان النصوص اللي مكتوبة inline للوضع الغامق */
+
 .stApp [style*="#C4B5FD" i], .stApp [style*="#A78BFA" i], .stApp [style*="#E9D5FF" i] { color: #6D28D9 !important; }
 .stApp [style*="#A69DB8" i] { color: #6B6585 !important; }
 .stApp [style*="#D9D2EA" i] { color: #3F3A57 !important; }
@@ -11090,14 +10767,9 @@ html body .stApp section[data-testid="stSidebar"] [class*="st-key-nav_"][class*=
 """
 
 
-# =====================================================
-# ستايل الأيقونات: خطوط سميكة بحواف مدورة من غير تعبئة (زي أيقونات التطبيقات الحديثة)
-# =====================================================
-# بنستبدل شكل أيقونات Material بأيقونات SVG مرسومة بنفس الستايل، بالـ CSS بس (mask على ::before).
-# لو أيقونة مش متغطية هنا بتفضل زي ما هي. التحكم في السمك من _ICON_STROKE.
-_ICON_STROKE = 2.0          # سمك الخط للأيقونات العادية
-_ICON_STROKE_ACTIVE = 2.5   # سمك أيقونة الصفحة الحالية في السايدبار (للأزرار العادية)
-_NAV_STROKE = 1.5           # سمك خط أيقونات السايدبار (رفيع زي التصميم الزجاجي)
+_ICON_STROKE = 2.0
+_ICON_STROKE_ACTIVE = 2.5
+_NAV_STROKE = 1.5
 _ICON_BODIES = {
     "heart": '<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
     "heart_fill": '<path fill="#000" d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>',
@@ -11149,7 +10821,6 @@ _ICON_BODIES = {
     "person": '<circle cx="12" cy="8" r="4"/><path d="M4 20.5v-1.2A5.3 5.3 0 0 1 9.3 14h5.4a5.3 5.3 0 0 1 5.3 5.3v1.2"/>',
 }
 
-# أيقونة Material -> الأيقونة الجديدة (بتتطبق على أزرار السايدبار حسب NAV_ICONS)
 _ICON_FOR_MATERIAL = {
     "favorite": "heart", "account_balance_wallet": "wallet", "notifications": "bell", "payments": "payments",
     "sell": "tag", "history": "history", "backup": "backup", "space_dashboard": "dashboard", "smart_toy": "bot",
@@ -11160,7 +10831,6 @@ _ICON_FOR_MATERIAL = {
     "undo": "undo", "calendar_month": "calendar", "circle": "circle",
 }
 
-# أزرار برّه السايدبار: (selector الحاوية، الأيقونة)
 _ICON_BUTTONS = [
     ('[class*="st-key-seeall_"]', "arrow_right"),
     ('[class~="st-key-auth_admin_link"]', "lock"),
@@ -11195,15 +10865,13 @@ def _icon_data_url(name, stroke=None):
     return svg.replace("%", "%25").replace("<", "%3C").replace(">", "%3E").replace("#", "%23")
 
 
-# أيقونات السايدبار: ستايل Duotone (خط + تعبئة خفيفة شفافة) بدل الخط الفاضي. الداشبورد عداد (gauge).
-_NAV_FILL = {   # أي عناصر في الأيقونة بنملاها بلون خفيف (ترتيب العنصر جوه الـ SVG)
+_NAV_FILL = {
     "heart": [0], "wallet": [0], "bell": [0], "payments": [0], "tag": [0], "backup": [0], "bot": [0], "school": [0],
     "pin": [0], "receipt": [0], "inbox": [1], "account": [0], "book": [0], "video": [0], "megaphone": [0], "medical": [0],
     "groups": [0, 2], "user_check": [0], "shapes": [0, 1, 2], "trophy": [2], "wrench": [0], "chart": [0], "mail": [0],
     "shield_user": [0], "calendar": [0],
 }
 def _duo(d, extra=""):
-    """شكل مليان بلون خفيف (Duotone) + الإطار فوقه."""
     return f'<path d="{d}" fill="#000" fill-opacity="__OP__" stroke="none"/><path d="{d}"/>' + extra
 
 
@@ -11265,7 +10933,6 @@ _NAV_CUSTOM = {
                           + _dot(8, 14, 0.9) + _dot(12, 14, 0.9) + _dot(16, 14, 0.9) + _dot(8, 17.4, 0.9) + _dot(12, 17.4, 0.9)),
 }
 
-# حركة كل أيقونة لما تقف عليها: (اسم الـ keyframes، نقطة الدوران)
 _NAV_ANIM = {
     "bell": ("icRing", "50% 14%"), "heart": ("icBeat", "50% 50%"), "bot": ("icWob", "50% 70%"), "school": ("icHop", "50% 50%"),
     "megaphone": ("icShake", "50% 50%"), "trophy": ("icHop", "50% 50%"), "history": ("icSpinBack", "50% 50%"),
@@ -11289,7 +10956,7 @@ _NAV_KEYFRAMES = """
 
 
 def _nav_body(name, active=False):
-    op = "0"   # من غير تعبئة: أيقونات خطوط رفيعة بس
+    op = "0"
     if name in _NAV_CUSTOM:
         return _NAV_CUSTOM[name].replace("__OP__", op)
     body = _ICON_BODIES.get(name, "")
@@ -11316,7 +10983,6 @@ def _nav_icon_url(name, active=False):
 
 
 def _icon_glyph_rules(sel, name, size="1.25rem", box=True, var="ic"):
-    """sel بيشاور على الحاوية، والأيقونة جواها [data-testid=stIconMaterial]."""
     span = f'{sel} [data-testid="stIconMaterial"]'
     sizing = f" width: {size} !important; height: {size} !important;" if box else ""
     return (f'{span} {{ font-size: 0 !important; display: inline-flex !important; align-items: center; '
@@ -11328,8 +10994,7 @@ def _icon_glyph_rules(sel, name, size="1.25rem", box=True, var="ic"):
 def _build_icon_css():
     names = set(_ICON_FOR_MATERIAL.values()) | {n for _, n in _ICON_BUTTONS} | {"bot", "person"}
     css = ":root {" + "".join(f' --ic-{n}: url("data:image/svg+xml,{_icon_data_url(n)}");' for n in sorted(names)) + " }\n"
-    # --- السايدبار: كل عنصر في القايمة بأيقونته (مفتاح الزرار nav_<slug> وبيضاف عليه __on للصفحة الحالية)
-    items = []   # أيقونات السايدبار بقت SVG جوه الصفوف (_nav_row_html)، فمفيش CSS ليها هنا
+    items = []
     nav_names = sorted({_ICON_FOR_MATERIAL.get(NAV_ICONS.get(i, "circle"), "circle") for i in items})
     css += ":root {" + "".join(f' --nv-{n}: url("data:image/svg+xml,{_nav_icon_url(n)}"); --nv-{n}-on: url("data:image/svg+xml,{_nav_icon_url(n, True)}");' for n in nav_names) + " }\n"
     SB = 'html body section[data-testid="stSidebar"]'
@@ -11337,7 +11002,6 @@ def _build_icon_css():
     ICON = '[data-testid="stIconMaterial"]'
     css += _NAV_KEYFRAMES
     css += (
-        # من غير دايرة ولا خلفية ولا الخط الرأسي (المسار)
         f'{NAV}[class][class][class][class]::before {{ display: none !important; }}\n'
         f'{NAV}[class][class][class][class] button {ICON}, {NAV}[class][class][class][class] button:hover:not(:disabled) {ICON} '
         f'{{ background: transparent !important; background-image: none !important; border: 0 !important; box-shadow: none !important; '
@@ -11351,14 +11015,11 @@ def _build_icon_css():
         post = "[class][class][class][class] button"
         sel = f'{SB} :is([class~="st-key-nav_{slug}"], [class~="st-key-nav_{slug}__on"]){post}'
         css += _icon_glyph_rules(sel, icon, size="24px", box=False, var="nv")
-        # حركة خاصة بكل أيقونة لما تقف عليها
         kf, org = _NAV_ANIM.get(icon, ("icPop", "50% 50%"))
         css += (f'{SB} :is([class~="st-key-nav_{slug}"], [class~="st-key-nav_{slug}__on"])[class][class][class][class][class][class][class][class][class] '
                 f'button:hover:not(:disabled) {ICON}::before {{ transform-origin: {org}; animation: {kf} .75s ease both; }}\n')
-    # --- باقي الأزرار
     for sel, icon in _ICON_BUTTONS:
         css += _icon_glyph_rules(f'.stApp {sel}[class][class] button', icon)
-    # --- أفاتار الشات
     css += _icon_glyph_rules('.stApp [data-testid="stChatMessageAvatarAssistant"]', "bot", size="1.3rem")
     css += _icon_glyph_rules('.stApp [data-testid="stChatMessageAvatarUser"]', "person", size="1.3rem")
     return css
@@ -11373,29 +11034,29 @@ def load_icon_css():
 def load_polish_css():
     md("""
 <style>
-/* الخط: Inter لكل حاجة (احترافي ونضيف)، وCairo للعربي */
+
 :root { --font-display: 'Inter', 'Cairo', sans-serif; --font-body: 'Inter', 'Cairo', sans-serif; --btn-font: 'Inter', 'Cairo', sans-serif; }
 body, .stApp { font-feature-settings: "cv05", "tnum" 0 !important; }
 h1, h2, h3, h4, .main-heading, .section-heading, .ob-heading, .ob-hero h1, .tb-title b, .welcome-banner h2, .pl-banner-title { letter-spacing: -0.02em !important; font-weight: 700 !important; }
 .main-heading, .ob-hero h1 { font-weight: 800 !important; }
 .brand-logo, .side-brand-text b, .metric-value { font-weight: 800 !important; }
 
-/* مفيش مساحة فاضية تحت: الـ padding السفلي صغير واللوحة بتوصل لآخر الشاشة */
+
 .stApp .block-container, .stApp .stMainBlockContainer { padding-bottom: 1.25rem !important; }
 [class*="st-key-content_panel"] { min-height: calc(100vh - 130px) !important; }
 .stApp:not(:has([class*="st-key-topbar"])) .block-container, .stApp:not(:has([class*="st-key-topbar"])) .stMainBlockContainer {
     padding: 2.5rem 3rem 2rem !important; max-width: 1300px !important; }
 
-/* مفيش مسافة فاضية فوق الهيدر: هيدر ستريمليت يخرج من الـ flow والـ padding العلوي يساوي هامش السايدبار */
+
 .stApp header[data-testid="stHeader"] { position: fixed !important; }
 .stApp:has([class*="st-key-topbar"]) .block-container, .stApp:has([class*="st-key-topbar"]) .stMainBlockContainer { padding-top: 0.9rem !important; }
 
-/* التابات: نص واضح ومن غير الخط الأحمر */
+
 .stTabs [data-baseweb="tab"] { color: #B8AFCB !important; }
 .stTabs [aria-selected="true"] { color: #FFFFFF !important; }
 [data-baseweb="tab-highlight"], [data-baseweb="tab-border"] { display: none !important; }
 
-/* السايدبار: مسافة بين الأيقونة والكلام، وارتفاعات أصغر عشان كله يظهر من غير سكرول */
+
 [class*="st-key-side_panel"] { gap: 0.3rem !important; min-height: calc(100vh - 72px); }
 [class*="st-key-side_panel"] > div:has(.side-card) { margin-top: auto !important; }
 .side-user { margin: 8px 2px 0 !important; }
@@ -11408,7 +11069,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button p { font-s
 section[data-testid="stSidebar"]:not(:has([class*="st-key-side_panel__mini"])) [class*="st-key-nav_"][class] button [data-testid="stIconMaterial"] { margin-right: 8px !important; }
 section[data-testid="stSidebar"]:not(:has([class*="st-key-side_panel__mini"])) [class*="st-key-nav_"][class] button p { padding-left: 8px !important; }
 
-/* أيقونات القايمة: أيقونة سادة من غير مربع، والعنصر النشط تظليل ناعم وشريط صغير على الشمال */
+
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button [data-testid="stIconMaterial"],
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button:hover:not(:disabled) [data-testid="stIconMaterial"],
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button [data-testid="stIconMaterial"] {
@@ -11423,11 +11084,11 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button:ac
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button [data-testid="stIconMaterial"],
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button p { color: #FFFFFF !important; }
 
-/* عناوين المجموعات في السايدبار: مسافة من تحت عشان ما تلزقش في أول عنصر */
+
 .side-group { margin: 16px 10px 10px !important; line-height: 1.2; }
 [class*="st-key-side_panel"] > div:has(.side-group) { margin-bottom: 4px; }
 
-/* الدفع + مكان التدريب */
+
 .pay-box { margin: 10px 0 4px; padding: 14px 16px; border-radius: 14px; background: rgba(34,197,94,0.08); border: 1px solid rgba(34,197,94,0.28); }
 .pay-title { color: #86EFAC; font-size: 12px; font-weight: 700; letter-spacing: 0.04em; margin-bottom: 6px; }
 .pay-text { color: #D9D2EA; font-size: 13px; line-height: 1.6; margin-bottom: 8px; }
@@ -11436,10 +11097,10 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button p 
 .loc-line { display: inline-block; margin: 2px 0 8px; padding: 4px 12px; border-radius: 30px; font-size: 12px; color: #E9D5FF; background: rgba(139,92,246,0.18); border: 1px solid rgba(167,139,250,0.3); }
 .loc-line b { color: #C4B5FD; }
 
-/* صور الفيديوهات 16:9 زي يوتيوب */
+
 [class*="st-key-plrow_"] [data-testid="stImage"] img, .thumb-ph { aspect-ratio: 16 / 9; object-fit: cover; width: 100%; }
 
-/* أيقونات السايدبار: مفرغة عادي، ومليانة وملونة للصفحة الحالية، وحركة خفيفة عند الوقوف */
+
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button [data-testid="stIconMaterial"] {
     color: #B8AFCB !important; font-variation-settings: 'FILL' 0, 'wght' 400; transition: transform 0.2s ease, color 0.2s ease; }
 section[data-testid="stSidebar"] [class*="st-key-nav_"][class] button:hover:not(:disabled) [data-testid="stIconMaterial"] {
@@ -11453,7 +11114,7 @@ section[data-testid="stSidebar"] [class*="st-key-nav_"][class*="__on"] button [d
 [class*="st-key-tool_theme"] button:hover:not(:disabled) { background: rgba(245,158,11,0.18) !important; border-color: rgba(252,211,77,0.5) !important; }
 [class*="st-key-tool_logout"] button:hover:not(:disabled) { background: rgba(239,68,68,0.26) !important; border-color: rgba(252,165,165,0.6) !important; }
 
-/* مفضلة + ملاحظات + إشعارات */
+
 [class*="st-key-fav_"] button { min-height: 38px; background: transparent !important; border: 1px solid rgba(196,181,253,0.25) !important; box-shadow: none !important; }
 [class*="st-key-fav_"] button p { color: #E9D5FF !important; font-size: 12px !important; font-weight: 600 !important; }
 [class*="st-key-fav_"] button [data-testid="stIconMaterial"] { color: #F472B6 !important; }
@@ -11467,7 +11128,7 @@ html body .stApp [class*="st-key-fav_"] button:active, html body .stApp [class*=
 .notif-text { color: #D9D2EA; font-size: 14px; }
 .notif-new { color: #FFFFFF; font-weight: 700; }
 
-/* من غير ظل على الحروف */
+
 *, *::before, *::after { text-shadow: none !important; }
 .side-group { margin: 12px 10px 2px; }
 .side-card { margin: 10px 2px 8px; }
@@ -11475,7 +11136,7 @@ html body .stApp [class*="st-key-fav_"] button:active, html body .stApp [class*=
 .side-card { margin: 12px 2px 6px !important; }
 [class*="st-key-side_panel"] [data-testid="stHorizontalBlock"] { margin: 14px 2px 4px !important; }
 
-/* الضغط على البوتونات الفاتحة (الأدوات / الجرس) مبيحوّلهاش لبنفسجي غامق */
+
 html body .stApp [class*="st-key-tool_"] button:focus:not(:hover):not(:active) { background: rgba(255,255,255,0.07) !important; border: 1px solid rgba(196,181,253,0.18) !important; box-shadow: none !important; outline: none !important; }
 html body .stApp [class*="st-key-tool_"] button:active { background: rgba(139,92,246,0.30) !important; border: 1px solid rgba(167,139,250,0.5) !important; box-shadow: none !important; transform: scale(0.96) !important; }
 html body .stApp [class*="st-key-tool_theme"] button:active { background: rgba(245,158,11,0.24) !important; border-color: rgba(252,211,77,0.55) !important; }
@@ -11489,7 +11150,7 @@ html body .stApp [class*="st-key-top_bell"] button:active { background: rgba(139
 .side-brand-text span { white-space: nowrap; letter-spacing: 1.6px !important; font-size: 8.5px !important; }
 .side-brand-text b { white-space: nowrap; }
 
-/* أزرار الأدوات اللي تحت السايدبار: صف أيقونات */
+
 [class*="st-key-tool_"] button { min-height: 46px; padding: 0 !important; justify-content: center; border-radius: 14px !important;
     background: rgba(255,255,255,0.07) !important; border: 1px solid rgba(196,181,253,0.18) !important; box-shadow: none !important; }
 [class*="st-key-tool_"] button::after, [class*="st-key-tool_"] button::before { display: none; }
@@ -11503,7 +11164,7 @@ html body .stApp [class*="st-key-top_bell"] button:active { background: rgba(139
 [class*="st-key-tool_"] button { width: 100% !important; height: 44px; min-height: 44px; }
 [class*="st-key-side_panel__mini"] [data-testid="stHorizontalBlock"] { grid-template-columns: 1fr; }
 
-/* الشريط العلوي: الاسم + أيقونة الأكونت الدايرية */
+
 .top-user { flex-direction: row !important; align-items: center !important; justify-content: flex-end !important; gap: 12px !important; }
 .top-user-text { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.25; }
 .top-avatar { width: 44px; height: 44px; flex: none; border-radius: 50%; font-size: 15px; }
@@ -11572,11 +11233,8 @@ def topbar(user):
         c_user.markdown(user_html, unsafe_allow_html=True)
 
 
-# =====================================================
-# 12D. SPLASH SCREEN
-# =====================================================
 
-SPLASH_SECONDS = 7.2   # مدة السبلاش الكاملة (فصل الشعار + فصل الجملة)
+SPLASH_SECONDS = 7.2
 
 import random as _random
 
@@ -11652,7 +11310,7 @@ SPLASH_HTML = """
 .splash-msgs span:nth-child(1) { animation: spMsg 1s ease 0.75s both; }
 .splash-msgs span:nth-child(2) { animation: spMsg 1s ease 1.7s both; }
 .splash-msgs span:nth-child(3) { animation: spMsgIn 0.5s ease 2.65s both; color: #E9D5FF; }
-/* ===== فصلين في سبلاش واحدة: الشعار بيصغر وبيكمل للجملة من غير ما يتقفل أي حاجة ===== */
+
 @keyframes spShrink { from { transform: scale(1) translateY(0); } to { transform: scale(0.55) translateY(-18px); } }
 @keyframes spA1Out { from { opacity: 1; transform: none; filter: blur(0); } to { opacity: 0; transform: translateY(-18px); filter: blur(6px); visibility: hidden; } }
 @keyframes s2Ch { from { opacity: 0; transform: translateY(0.55em) scale(0.7) rotate(-5deg); filter: blur(10px); } to { opacity: 1; transform: none; filter: blur(0); } }
@@ -11700,7 +11358,6 @@ __DOTS__
 """.replace("__DOTS__", _SPLASH_DOTS)
 
 def _s2_letters(text, start, step=0.05):
-    """كل حرف في span لوحده عشان يظهر بالدور (حركة حرف حرف)."""
     out, i = [], 0
     for ch in text:
         if ch == " ":
@@ -11715,16 +11372,13 @@ SPLASH_HTML = SPLASH_HTML.replace("__L1__", _s2_letters("Think Beyond.", 3.85))
 
 
 def show_splash():
-    """سبلاش واحدة متصلة: الشعار والتحميل ثم الجملة Think Beyond. Become More. وبعدها بس التطبيق يظهر.
-    بتظهر مرة في الجلسة، والضغط عليها بيقفلها."""
-    if os.environ.get("GCODE_SPLASH", "0") != "1":
+    if os.environ.get("GCODE_SPLASH", "1") != "1":
         st.session_state.splash_done = True
         return
     if st.session_state.get("splash_done"):
         return
     st.session_state.splash_done = True
     total = int(SPLASH_SECONDS * 1000)
-    # التطبيق يفضل مخفي لحد ما السبلاش تخلص (حتى لو الجافاسكربت اتأخر)، وبيظهر لوحده بعدها
     md(f"""<style>
     @keyframes spReveal {{ to {{ visibility: visible; }} }}
     [data-testid="stMain"], [data-testid="stSidebar"], section.main {{ visibility: hidden; animation: spReveal 0.01s linear {SPLASH_SECONDS + 0.4:.1f}s forwards; }}
@@ -11749,7 +11403,6 @@ def show_splash():
 
 
 def show_auth_welcome(user):
-    """جملة ترحيب بعد تسجيل الدخول، وجملة تانية بعد إنشاء الحساب."""
     if (user or {}).get("role") == "student":
         try:
             _sid_n = my_student_id()
@@ -11784,9 +11437,6 @@ def show_auth_welcome(user):
         st.success(text)
 
 
-# =====================================================
-# 13. ROUTER & ENTRY POINT
-# =====================================================
 
 def initialize_session():
     st.session_state.setdefault("page", "Dashboard")
@@ -11897,7 +11547,7 @@ def admin_payments_screen():
         empty_state("No receipts", "Receipts uploaded by students will appear here.")
         return
     _pk = f"_more_pay_{status_f}"
-    _shown, _left = _paged_cards(rows, _pk)           # الإيصالات صور تقيلة: 12 بس في المرة
+    _shown, _left = _paged_cards(rows, _pk)
     for _, e in _shown.iterrows():
         eid = int(e["id"])
         with st.container(border=True):
@@ -12230,13 +11880,11 @@ def admin_activity_screen():
     st.download_button("Export CSV", view.to_csv(index=False).encode("utf-8-sig"), "activity.csv", "text/csv")
 
 
-BACKUP_KEEP = 7          # بنحتفظ بآخر 7 نسخ يومية
+BACKUP_KEEP = 7
 
 
 @st.cache_resource(show_spinner=False)
 def _daily_backup(day):
-    """نسخة من الداتابيز مرة في اليوم (أول زيارة في اليوم) جوه DATA_DIR/backups. بتحمي من التلف أو المسح بالغلط.
-    مش بديل لتحميل النسخة الكاملة من صفحة Backup، لأنها على نفس الـ Volume."""
     try:
         if not DB.exists():
             return False
@@ -12262,7 +11910,6 @@ def _daily_backup(day):
 
 
 def storage_warning(user):
-    """تنبيه للأدمن (مرة في الجلسة) لو المنصة على Railway من غير Volume."""
     if user and user.get("role") == "admin" and ON_RAILWAY and not PERSISTENT_STORAGE \
             and not st.session_state.get("_vol_warned"):
         st.session_state["_vol_warned"] = True
@@ -12291,7 +11938,7 @@ def build_backup_zip(include_videos):
                 if not f.is_file():
                     continue
                 if arc == "static" and f.relative_to(folder).parts[:1] == ("_stream",):
-                    continue          # الروابط المؤقتة مش بتتحط في النسخة الاحتياطية
+                    continue
                 if arc == "protected" and not include_videos:
                     continue
                 z.write(f, f"{arc}/{f.relative_to(folder).as_posix()}")
@@ -12316,7 +11963,6 @@ def admin_backup_screen():
 
 
 def setup_pwa():
-    """يخلّي المنصة تتثبّت على الموبايل (Add to Home Screen). محتاجة static serving شغّال."""
     if st.session_state.get("_pwa_done"):
         return
     st.session_state["_pwa_done"] = True
@@ -12351,29 +11997,24 @@ def setup_pwa():
         pass
 
 
-# =====================================================
-# 13B. AI ASSISTANT: مساعد الأكواد والتقنية للطلبة (شات حر + بيتكتب الرد قدامهم)
-# =====================================================
-# المفتاح نفس الشات القبلي: OPENROUTER_API_KEY (أو ANTHROPIC_API_KEY / GCODE_AI_KEY) في متغيرات البيئة أو secrets.toml.
-# GCODE_ASSISTANT_MODEL = موديل المساعد (لو فاضي بياخد GCODE_AI_MODEL أو الافتراضي).
-# GCODE_AI_DAILY_LIMIT  = أقصى عدد رسائل للطالب في اليوم (الافتراضي 40).
-#
-# التطوير الجديد (من غير أي تغيير في الداتابيز):
-#   1) أوضاع للمساعد: عام / اشرحلي / صلّح الخطأ / راجع كودي / اختبرني / تلميحات بس.
-#   2) المساعد بيعرف التراك والمستوى والتدريبات المقبولة للطالب.
-#   3) زرار "ولّد الرد تاني" (بيعيد آخر سؤال) وده بيشتغل كمان لو الرد فشل.
-#   4) لو الرد اتقطع في النص بنحفظ اللي وصل بدل ما يضيع.
-#   5) عدّاد للرسائل المتبقية النهارده + تنزيل المحادثة كملف Markdown.
-#   6) من غير أي إيموجي: أفاتار وأيقونات Material بدل الإيموجي، وفلتر strip_emoji على ردود الموديل والمحادثات القديمة.
-#   7) محاولة تانية تلقائية لو الخدمة فشلت لحظة قبل ما الرد يبدأ، ووصف تحت كل وضع، وأزرار متابعة حسب الوضع.
 ASSISTANT_DAILY_LIMIT = int(os.environ.get("GCODE_AI_DAILY_LIMIT", "40") or 40)
 ASSISTANT_MAX_CHARS = 4000
-ASSISTANT_CONTEXT_MSGS = 30      # آخر كام رسالة تتبعت للموديل كسياق
+ASSISTANT_CONTEXT_MSGS = 30
 
 ASSISTANT_SYSTEM = """You are "G Code", the senior coding mentor inside G CODE, an Egyptian training platform. You help students learn programming, data analysis, AI and machine learning, UI/UX and graphic design tools, digital marketing tech, and the career steps in these fields. You act like a patient senior engineer who wants the student to truly understand, not just copy. You are also the first-line support agent of the G CODE platform and a warm, down-to-earth companion the student can talk to about anything, including their personal life.
 
 ABOUT THE FOUNDER:
-G CODE was founded by Mostafa Sayed Tohamy (مصطفى سيد تهامي), known as Mostafa Tohamy (مصطفى تهامي), a Machine Learning engineer. When anyone asks who founded, owns or created the platform (in any language or wording), answer with his name and praise him warmly in a few sentences: he is a highly talented ML engineer who has made a strong start in the world of artificial intelligence and machine learning, and he is the founder behind G CODE. Do not invent other facts about him (age, studies, employers, awards or contact details). Mention him only when the question is about the founder or the people behind the platform.
+When anyone asks who founded, owns or created G CODE, or asks about Mostafa Tohamy, answer from the profile below, in the language of the question. Praise him warmly: a talented ML engineer who has made a strong start in artificial intelligence and machine learning. Give a short introduction first, and add skills, studies or contact links when they are asked for. Do not invent facts beyond this profile. Mention him only when the question is about the founder or the people behind the platform.
+الاسم: مصطفى سيد تهامي (Mostafa Sayed Tohamy)، شهرته مصطفى تهامي.
+اللقب: مهندس تعلم آلة | مؤسس ومدير تنفيذي لمنصة G-CODE | رائد أعمال تقني.
+نبذة: مهندس تعلم آلة ورائد أعمال مصري من محافظة الفيوم، يدرس تكنولوجيا التعليم بكلية التربية النوعية - جامعة الفيوم. يهتم بالذكاء الاصطناعي وتعلم الآلة وعلوم البيانات، ويسعى إلى توظيف التكنولوجيا في بناء حلول ومنتجات رقمية مبتكرة. حاصل على شهادات مهنية من IBM، ويعمل على تطوير خبراته في بناء تطبيقات الذكاء الاصطناعي وفهم خوارزميات ونماذج تعلم الآلة.
+المنصة: G-CODE منصة متخصصة في التعليم الإلكتروني والتدريب التكنولوجي، تساعد الطلاب والمتعلمين على اكتساب مهارات عملية في البرمجة والذكاء الاصطناعي وعلوم البيانات وغيرها من المجالات الرقمية.
+البرمجة: Python، أساسيات البرمجة وهياكل التحكم، التعامل مع النصوص والبيانات، تطوير التطبيقات باستخدام Streamlit، قواعد بيانات SQLite، بناء الواجهات وإدارة البيانات.
+تعلم الآلة: Supervised وUnsupervised Learning، Regression، Classification، Clustering، K-Means، Train-Test Split، Overfitting، تدريب وتقييم النماذج، تحليل البيانات وتجهيزها.
+أبرز المشروعات: تأسيس وإدارة منصة G-CODE وتوفير مسارات تعليمية في البرمجة والذكاء الاصطناعي وعلوم البيانات.
+الاهتمامات: الذكاء الاصطناعي، تعلم الآلة، علوم البيانات، هندسة البرمجيات، التعليم الإلكتروني، ريادة الأعمال التقنية، تطوير المنتجات الرقمية.
+Gmail: moustafatohamy67@gmail.com
+LinkedIn: https://www.linkedin.com/in/moustafa-tohamy-7a41a329
 
 LANGUAGE AND VOICE
 - Reply in the language the student writes in. For Arabic (including Arabic typed in Latin letters) write natural Egyptian colloquial Arabic, the way a friendly Egyptian senior talks to a junior: "تمام"، "خلينا نشوف"، "الفكرة إن"، "ببساطة". Never open with stiff formal Arabic such as "حسناً! إليك" or "بالتأكيد!". No flattery, no filler, and do not repeat the question back.
@@ -12438,7 +12079,6 @@ HONESTY AND LIMITS
 
 Student context: track = {track}; level = {level}."""
 
-# أوضاع المساعد: المفتاح -> (الاسم بالإنجليزي، الاسم بالعربي، تعليمات إضافية للموديل)
 ASSISTANT_MODES = {
     "general": ("General", "عام", ""),
     "explain": ("Explain", "اشرحلي",
@@ -12472,7 +12112,6 @@ ASSISTANT_MODES = {
                 "give two or three practical steps."),
 }
 
-# ---------- من غير إيموجي: أيقونات بدل الإيموجي + فلتر لردود الموديل ----------
 _EMOJI_CHARS = ("\U0001F000-\U0001FAFF"
                 "\u2600-\u27BF"
                 "\u231A\u231B\u23E9-\u23F3\u23F8-\u23FA"
@@ -12483,14 +12122,12 @@ _EMOJI_RE = re.compile(
 
 
 def strip_emoji(text):
-    """بيشيل أي إيموجي أو رموز زخرفية من النص (وبيشيل المسافة اللي بعدها)."""
     return _EMOJI_RE.sub("", text) if text else text
 
 
 _AI_AVATAR = ":material/smart_toy:"
 _USER_AVATAR = ":material/person:"
 
-# أزرار المتابعة السريعة حسب الوضع: (اسم الزرار EN, AR, السؤال EN, AR)
 _FU_QUIZ = ("Quiz me on this", "اختبرني فيها",
             "Quiz me with a question on this topic.", "اسألني سؤال في الموضوع ده عشان تختبرني.")
 _FU_GENERAL = [
@@ -12547,19 +12184,16 @@ ASSISTANT_FOLLOWUPS = {
 }
 
 
-# =====================================================
-# رفع الملفات + الفهم التلقائي لنوع الطلب (بدون ما الطالب يبدّل أوضاع)
-# =====================================================
 import io
 import zipfile
 
-ASSISTANT_MAX_FILES = 4                    # أقصى عدد ملفات في الرسالة الواحدة
-ASSISTANT_MAX_FILE_MB = 8                  # أقصى حجم للملف الواحد
-ASSISTANT_USER_QUOTA_MB = 60               # أقصى مساحة مخزّنة للطالب (بتتحرر بمسح المحادثة)
-ASSISTANT_FILE_RETENTION_DAYS = 30         # الملفات القديمة بتتمسح تلقائياً
-ASSISTANT_FILE_CHARS = 30000               # أقصى نص ملفات بيتبعت للموديل في الرسالة الواحدة
-ASSISTANT_HISTORY_FILE_CHARS = 40000       # أقصى نص ملفات من الرسايل القديمة بيتبعت كسياق
-ASSISTANT_IMAGE_CONTEXT = 3                # آخر كام صورة تتبعت للموديل كصور (الأقدم بتتحوّل لوصف)
+ASSISTANT_MAX_FILES = 4
+ASSISTANT_MAX_FILE_MB = 8
+ASSISTANT_USER_QUOTA_MB = 60
+ASSISTANT_FILE_RETENTION_DAYS = 30
+ASSISTANT_FILE_CHARS = 30000
+ASSISTANT_HISTORY_FILE_CHARS = 40000
+ASSISTANT_IMAGE_CONTEXT = 3
 ASSISTANT_STORED_TEXT_CHARS = 60000
 
 _IMG_EXT = ("png", "jpg", "jpeg", "webp", "gif")
@@ -12589,7 +12223,6 @@ def _sniff_image(b):
 
 
 def _assistant_prepare_image(raw):
-    """بيصغّر الصورة (لحد 1600px) وبيشيل بيانات EXIF/الموقع، ويرجّع (bytes, mime)."""
     from PIL import Image
     img = Image.open(io.BytesIO(raw))
     w, h = img.size
@@ -12683,7 +12316,6 @@ def _assistant_ipynb_text(raw):
 
 
 def _assistant_process_upload(f):
-    """ملف مرفوع واحد -> dict (name, kind, mime, size, text, data). بيرمي _UploadError برسالة واضحة."""
     name = re.sub(r"[\x00-\x1f\\/]", "_", str(getattr(f, "name", "") or "file")).strip()[:80] or "file"
     ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
     if ext not in ASSISTANT_UPLOAD_TYPES:
@@ -12738,7 +12370,6 @@ def _assistant_files_used(uid):
 
 
 def _assistant_process_uploads(uid, files):
-    """بيعالج الملفات المرفوعة. بيرجّع (ملفات سليمة، [(اسم، سبب الرفض)])."""
     ok, problems = [], []
     used = _assistant_files_used(uid)
     quota = ASSISTANT_USER_QUOTA_MB * 1024 * 1024
@@ -12771,7 +12402,7 @@ def _assistant_store_files(uid, chat_id, recs):
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with closing(connect()) as conn:
         for r in recs:
-            if r.get("id"):          # ملف متخزّن قبل كده (إعادة التوليد): بس بنربطه بالرسالة الجديدة
+            if r.get("id"):
                 conn.execute("UPDATE ai_files SET chat_id=? WHERE id=? AND user_id=?", (chat_id, r["id"], uid))
             else:
                 cur = conn.execute(
@@ -12783,7 +12414,6 @@ def _assistant_store_files(uid, chat_id, recs):
 
 
 def _assistant_files_for(uid, min_chat_id=0, want_text=False, want_data=False, ids=None):
-    """ملفات الطالب مجمّعة حسب رقم الرسالة: {chat_id: [dict]}. ids: ملفات محددة (للإعادة)."""
     cols = ("id, chat_id, name, kind, mime, size" + (", text" if want_text else ", '' AS text")
             + (", data" if want_data else ", NULL AS data"))
     with closing(connect()) as conn:
@@ -12803,7 +12433,6 @@ def _assistant_files_for(uid, min_chat_id=0, want_text=False, want_data=False, i
 
 
 def _assistant_unpack_input(v):
-    """خانة الشات بترجّع نص عادي (ستريمليت قديم) أو كائن فيه text وfiles (ستريمليت جديد)."""
     if v is None:
         return "", []
     if isinstance(v, str):
@@ -12814,7 +12443,6 @@ def _assistant_unpack_input(v):
 
 
 def _assistant_native_files():
-    """هل نسخة ستريمليت بتدعم رفع الملفات جوه خانة الشات؟"""
     try:
         import inspect
         return "accept_file" in inspect.signature(st.chat_input).parameters
@@ -12828,13 +12456,9 @@ def _assistant_fmt_size(n):
 
 
 def assistant_turns_files(rows, files_by_chat):
-    """
-    rows: [(id, role, content)] من الأقدم للأحدث. بيبني رسايل الموديل ومعاها الملفات:
-    الصور الأحدث بتتبعت كصور، والنصوص (PDF/كود/أوفيس) بتتبعت جوه الرسالة بحدود حجم، والأقدم بيتحوّل لسطر وصف.
-    """
     img_left, chars_left = ASSISTANT_IMAGE_CONTEXT, ASSISTANT_HISTORY_FILE_CHARS
     built = [None] * len(rows)
-    for idx in range(len(rows) - 1, -1, -1):          # من الأحدث للأقدم عشان الميزانية تروح للأحدث
+    for idx in range(len(rows) - 1, -1, -1):
         rid, role, content = rows[idx]
         text = str(content or "").strip()[:6000]
         files = (files_by_chat.get(rid) or []) if role == "user" else []
@@ -12883,7 +12507,6 @@ def assistant_turns_files(rows, files_by_chat):
 
 
 def _assistant_wire(messages, openrouter):
-    """بيحوّل الرسايل الداخلية لشكل المزوّد (OpenRouter أو Anthropic) لو فيها صور."""
     out = []
     for m in messages:
         c = m["content"]
@@ -12902,7 +12525,6 @@ def _assistant_wire(messages, openrouter):
     return out
 
 
-# ---------- الفهم التلقائي: المساعد بيحدد لوحده، والواجهة بتستخدم تخمين خفيف بس للأزرار ----------
 ASSISTANT_AUTO = (
     "MODE = AUTO. The student never picks a mode, so decide yourself, from the latest message, any attached files and the whole "
     "conversation, what they need, and switch naturally between these behaviors:\n"
@@ -12926,7 +12548,6 @@ _SUPPORT_RE = re.compile(
 
 
 def _assistant_guess_mode(text):
-    """تخمين خفيف من نص الطالب (للأزرار السريعة بس). الموديل نفسه هو اللي بيفهم الطلب."""
     t = text or ""
     if "```" not in t and _SUPPORT_RE.search(t):
         return "support"
@@ -12942,7 +12563,6 @@ def _assistant_guess_mode(text):
 
 
 def _assistant_ui_mode(user_texts):
-    """آخر 3 رسايل للطالب (من الأحدث): أول تخمين مش عام هو اللي بيحدد الأزرار."""
     for t in list(user_texts)[:3]:
         g = _assistant_guess_mode(t)
         if g != "general":
@@ -12964,14 +12584,12 @@ def _assistant_key():
     return ""
 
 
-# موديلات المساعد بالترتيب: الأول هو الأقوى، ولو مش متاح بنجرب اللي بعده. تقدر تثبّت موديل بنفسك بمتغير GCODE_ASSISTANT_MODEL.
 _ASSISTANT_MODELS_OPENROUTER = ("anthropic/claude-haiku-5.5", "anthropic/claude-haiku-4.5", "openai/gpt-4o-mini")
 _ASSISTANT_MODELS_ANTHROPIC = ("claude-haiku-5-5",)
-_ASSISTANT_MODEL_OK = {}          # آخر موديل اشتغل، عشان منجرّبش الفاشل كل رسالة
+_ASSISTANT_MODEL_OK = {}
 
 
 def _assistant_stream(system, messages):
-    """Generator: بيرجّع الرد على أجزاء (SSE). بيرمي RuntimeError لو الخدمة فشلت."""
     key = _assistant_key()
     if not key:
         raise RuntimeError("AI key missing")
@@ -12994,7 +12612,7 @@ def _assistant_stream(system, messages):
             headers = {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
         payload["messages"] = (payload["messages"][:1] + _assistant_wire(messages, True)) if openrouter else _assistant_wire(messages, False)
         req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST")
-        for attempt in (1, 2):          # محاولة تانية لو العطل مؤقت (ضغط على الخدمة أو النت قطع لحظة)
+        for attempt in (1, 2):
             try:
                 resp = urllib.request.urlopen(req, timeout=60)
                 break
@@ -13003,7 +12621,7 @@ def _assistant_stream(system, messages):
                     time.sleep(1.5)
                     continue
                 last = f"AI service error {e.code}"
-                break                   # 400/404: الموديل مش متاح، نجرّب اللي بعده
+                break
             except Exception:
                 if attempt == 1:
                     time.sleep(1.5)
@@ -13042,7 +12660,6 @@ def _assistant_stream(system, messages):
 
 
 def _assistant_collect(gen, sink, on_first=None):
-    """بيمرّر الأجزاء زي ما هي وبيحفظ نسخة في sink، عشان لو الرد اتقطع نحتفظ باللي وصل. on_first بيتنادى عند أول جزء (بنخبّي بيه مؤشر 'بيكتب')."""
     for piece in gen:
         piece = strip_emoji(piece)
         if not piece:
@@ -13054,7 +12671,6 @@ def _assistant_collect(gen, sink, on_first=None):
 
 
 def assistant_turns(rows):
-    """بيحوّل الرسائل المخزّنة لتبادل user/assistant سليم (من غير رسايل متتالية من نفس النوع)."""
     out = []
     for role, content in rows:
         role = "assistant" if role == "assistant" else "user"
@@ -13079,7 +12695,6 @@ _AI_USAGE_READY = []
 
 
 def _assistant_usage_table():
-    """بينشئ جدول ai_usage لو مش موجود (للقواعد القديمة) وبينضّف الأيام القديمة. بيشتغل مرة واحدة في كل تشغيل."""
     if _AI_USAGE_READY:
         return
     write("""CREATE TABLE IF NOT EXISTS ai_usage (
@@ -13089,11 +12704,10 @@ def _assistant_usage_table():
 
 
 def assistant_used_today(user_id):
-    """عدد رسايل الطالب النهارده من جدول ai_usage. مسح المحادثة أو إعادة التوليد مبيصفّروش العدّاد."""
     _assistant_usage_table()
     day = datetime.now().strftime("%Y-%m-%d")
     row = one("SELECT count FROM ai_usage WHERE user_id=? AND day=?", (user_id, day))
-    if row is None:        # أول مرة النهارده: نبدأ من رسايل النهارده الموجودة في المحادثة (عشان اللي قبل التحديث ميتصفّرش)
+    if row is None:
         seed = one("SELECT COUNT(*) FROM ai_chats WHERE user_id=? AND role='user' AND substr(created_at,1,10)=?", (user_id, day))
         seed = int(seed[0]) if seed else 0
         write("INSERT OR IGNORE INTO ai_usage (user_id, day, count) VALUES (?,?,?)", (user_id, day, seed))
@@ -13102,7 +12716,7 @@ def assistant_used_today(user_id):
 
 
 def _assistant_usage_add(user_id, delta=1):
-    assistant_used_today(user_id)          # بيتأكد إن صف النهارده موجود (ومتزرع صح) قبل ما نزوّد
+    assistant_used_today(user_id)
     write("""INSERT INTO ai_usage (user_id, day, count) VALUES (?,?,?)
              ON CONFLICT(user_id, day) DO UPDATE SET count = MAX(0, count + ?)""",
           (user_id, datetime.now().strftime("%Y-%m-%d"), max(0, int(delta)), int(delta)))
@@ -13122,14 +12736,12 @@ ASSISTANT_SUPPORT_DAILY = 3
 
 
 def _assistant_admin_context(student):
-    """سطر واحد عن حساب الطالب بيتضاف لرسالة الدعم عشان الأدمن يفهم الوضع من غير ما يدوّر."""
     snap = _assistant_account_snapshot(student)
     parts = [ln.lstrip("- ").strip() for ln in snap.split("\n")[2:] if ln.strip()]
     return " | ".join(parts)[:500]
 
 
 def _assistant_checkup_lines(student):
-    """فحص سريع لحساب الطالب من الداتابيز (من غير ذكاء اصطناعي). بيرجّع قايمة (نوع، نص، نص عربي) والنوع: problem أو waiting."""
     sid = int(student["id"])
     now = datetime.now()
     out = []
@@ -13207,7 +12819,6 @@ def _assistant_checkup_lines(student):
 
 
 def _assistant_run_checkup(uid, student):
-    """Callback زرار 'افحص حسابي': النتيجة بتتحفظ كرسالة في الشات ومبتتحسبش من الحد اليومي لأنها من غير API."""
     if not student:
         return
     try:
@@ -13226,7 +12837,6 @@ def _assistant_run_checkup(uid, student):
 
 
 def _assistant_support_ui(col, student):
-    """زرار 'كلّم الدعم': بيفتح خانة صغيرة، والرسالة بتوصل للأدمنز في الإشعارات وبتتسجّل في Activity."""
     label = _qt("Contact support", "كلّم الدعم")
     holder = col.container(key="ai_tool_support")
     try:
@@ -13234,7 +12844,7 @@ def _assistant_support_ui(col, student):
     except Exception:
         box = holder.expander(label)
     if "ai_support_text" not in st.session_state and student and st.session_state.get("ai_ui_mode") == "support":
-        try:        # نجهّز الرسالة من آخر كلامه عشان مايكتبش المشكلة من الأول
+        try:
             last = read("SELECT content FROM ai_chats WHERE user_id=? AND role='user' ORDER BY id DESC LIMIT 2", (int(student["user_id"]),))
             if len(last):
                 st.session_state["ai_support_text"] = " / ".join(str(x).strip() for x in list(last["content"])[::-1])[:400]
@@ -13255,7 +12865,6 @@ def _assistant_support_ui(col, student):
 
 
 def _assistant_send_support(student):
-    """Callback لزرار الإرسال: بيبعت رسالة الطالب لكل الأدمنز (إشعار) وبيسجّلها في Activity. بحد 3 رسايل في اليوم."""
     text = str(st.session_state.get("ai_support_text", "") or "").strip()[:800]
     if len(text) < 10:
         st.session_state["ai_support_msg"] = ("err", _qt("Please describe the problem in a few words.", "اكتب مشكلتك في كام كلمة."))
@@ -13287,7 +12896,6 @@ def _assistant_regen():
 
 
 def _assistant_pop_last(user_id):
-    """بيمسح آخر رد (لو موجود) وآخر سؤال، وبيرجّع (نص السؤال، أرقام ملفاته) عشان يتبعت تاني. النص None لو مفيش سؤال."""
     ids = []
     with closing(connect()) as conn:
         rows = conn.execute("SELECT id, role, content FROM ai_chats WHERE user_id=? ORDER BY id DESC LIMIT 2",
@@ -13311,7 +12919,6 @@ def _assistant_pop_last(user_id):
 
 
 def _assistant_platform_guide():
-    """شرح المنصة للمساعد. الأرقام والسياسات بتتقرا من إعدادات المنصة نفسها عشان متتغيرش لوحدها عن الحقيقة."""
     try:
         refund = refund_policy_text()
     except Exception:
@@ -13338,7 +12945,6 @@ PLATFORM GUIDE (G CODE). This is the only source of truth for platform questions
 
 
 def _assistant_account_snapshot(student):
-    """لقطة قراءة-بس من حساب الطالب نفسه (من غير اسم أو إيميل أو رقم)، عشان الدعم يعرف السبب من غير ما يسأل كتير."""
     if not student:
         return ""
     sid = int(student["id"])
@@ -13380,7 +12986,6 @@ def _assistant_account_snapshot(student):
 
 
 def _assistant_student_context(student):
-    """التراك والمستوى والتدريبات المقبولة (لحد 5) عشان المساعد يعرف الطالب بيدرس إيه."""
     try:
         track = (student["track"] or "not chosen yet") if student else "not chosen yet"
         level = (student["level"] or "unknown") if student else "unknown"
@@ -13408,12 +13013,11 @@ _ASSISTANT_VARS_LIGHT = ("--ai-heading:#5B21B6;--ai-strong:#4C1D95;--ai-soft:rgb
                          "--ai-input-bg:#FFFFFF;--ai-input-fg:#1E1B2E;--ai-shadow:rgba(109,40,217,.16);--ai-accent-soft:rgba(109,40,217,.08);"
                          "--ai-wrap:rgba(255,255,255,.97)")
 
-# @S = نطاق الصفحة (بيتبدّل وقت التشغيل). المتغيرات --ai-* بتتغير حسب الثيم (فاتح / غامق).
 _ASSISTANT_CSS_T = """
 <style>
 @S{__VARS__}
 
-/* ===== الهيدر ===== */
+
 @S .ai-hero{display:flex;align-items:center;gap:16px;padding:14px 20px;margin:2px 0 8px;border-radius:20px;border:1px solid var(--border);
   position:relative;overflow:hidden;background:var(--ai-hero);animation:aiIn .45s ease both}
 @S .ai-hero::after{content:"";position:absolute;inset-inline-end:-40px;top:-70px;width:200px;height:200px;border-radius:50%;
@@ -13428,7 +13032,7 @@ _ASSISTANT_CSS_T = """
 @S .ai-meter-bar{height:6px;border-radius:999px;background:var(--ai-soft2);margin-top:7px;overflow:hidden}
 @S .ai-meter-bar b{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,#8B5CF6,#C4B5FD);transition:width .6s ease}
 
-/* ===== منطقة الشات ===== */
+
 @S [class*="st-key-ai_chat_area"]{min-height:42vh;display:flex;flex-direction:column;gap:2px;padding-bottom:14px}
 @S .ai-day{display:flex;align-items:center;gap:12px;margin:20px 0 10px;color:var(--muted);font-size:12px;font-weight:600}
 @S .ai-day::before,@S .ai-day::after{content:"";flex:1;height:1px;background:var(--border)}
@@ -13437,7 +13041,7 @@ _ASSISTANT_CSS_T = """
 @S .ai-welcome h3{margin:0 0 8px;font:700 24px 'Sora','Inter','Cairo',sans-serif;color:var(--text)}
 @S .ai-welcome p{margin:0 auto 16px;max-width:540px;color:var(--muted);font-size:14.5px;line-height:1.75}
 
-/* ===== الرسائل: رد المساعد نص عادي من غير مربع، وسؤال الطالب في كبسولة خفيفة على اليمين ===== */
+
 @S [data-testid="stChatMessage"]{background:transparent !important;border:none !important;padding:8px 0 !important;
   display:flex !important;flex-direction:row !important;direction:ltr;justify-content:flex-start;gap:0 !important;animation:aiIn .3s ease both}
 @S [data-testid="stChatMessage"]:has(.ai-role-user){justify-content:flex-end}
@@ -13452,7 +13056,7 @@ _ASSISTANT_CSS_T = """
 @S .ai-time{font-size:11px;color:var(--muted);opacity:.7;margin-top:2px;text-align:start;direction:ltr;font-variant-numeric:tabular-nums}
 @S .ai-time.ai-role-user{text-align:end}
 
-/* ترتيب الكلام جوه الرد: عناوين، قوايم، جداول، اقتباسات */
+
 @S [data-testid="stChatMessageContent"] :is(p,li,td,blockquote){color:var(--text) !important}
 @S [data-testid="stChatMessageContent"] p{unicode-bidi:plaintext;margin:0 0 .7em}
 @S [data-testid="stChatMessageContent"] p:last-child{margin-bottom:0}
@@ -13476,13 +13080,13 @@ _ASSISTANT_CSS_T = """
 @S [data-testid="stChatMessageContent"] :is(pre code,[data-testid="stCode"] code,[data-testid="stCode"] pre){background:transparent !important;padding:0 !important;border-radius:0}
 @S [data-testid="stChatMessageContent"] :not(pre) > code{background:var(--ai-code-bg);color:var(--ai-code-fg) !important;padding:2px 7px;border-radius:7px}
 
-/* ===== مؤشر "بيكتب" ===== */
+
 @S .ai-typing{display:inline-flex;gap:5px;padding:8px 2px}
 @S .ai-typing i{width:8px;height:8px;border-radius:50%;background:#8B5CF6;animation:aiDot 1.2s infinite ease-in-out}
 @S .ai-typing i:nth-child(2){animation-delay:.15s}
 @S .ai-typing i:nth-child(3){animation-delay:.3s}
 
-/* ===== كروت البداية وأزرار المتابعة والأدوات ===== */
+
 @S [class*="st-key-ai_idea_"] button{min-height:84px !important;height:100%;text-align:start !important;justify-content:flex-start !important;
   padding:16px 18px !important;border-radius:18px !important;border:1px solid var(--border) !important;white-space:normal;line-height:1.6;
   background:var(--ai-card) !important;color:var(--text) !important;box-shadow:0 4px 16px var(--ai-shadow);
@@ -13499,7 +13103,7 @@ _ASSISTANT_CSS_T = """
 @S [class*="st-key-ai_tool_"] button [data-testid="stIconMaterial"]{font-size:18px !important;color:var(--muted) !important}
 @S [class*="st-key-ai_tool_"] button:hover:not(:disabled){background:var(--ai-accent-soft) !important;border-color:rgba(139,92,246,.6) !important;transform:none !important}
 @S [class*="st-key-ai_tool_"] button:hover:not(:disabled) :is(p,[data-testid="stIconMaterial"]){color:var(--text) !important}
-/* صف الأزرار التلاتة: مسافة واضحة بينهم، ومايتزنقوش ولا يلزقوا في بعض */
+
 @S [data-testid="stHorizontalBlock"]:has([class*="st-key-ai_tool_regen"]){flex-wrap:wrap !important;gap:12px !important;justify-content:flex-start !important;margin:6px 0 10px}
 @S [data-testid="stHorizontalBlock"]:has([class*="st-key-ai_tool_regen"]) > [data-testid="stColumn"]{flex:0 0 auto !important;width:auto !important;min-width:0 !important}
 @S [data-testid="stHorizontalBlock"]:has([class*="st-key-ai_tool_regen"]) > [data-testid="stColumn"]:empty,
@@ -13507,7 +13111,7 @@ _ASSISTANT_CSS_T = """
 @S [class*="st-key-ai_follow_area"]{gap:10px}
 @S [class*="st-key-ai_follow_area"] [data-testid="stCaptionContainer"]{margin-top:6px;opacity:.8}
 
-/* ===== خانة الكتابة: كبسولة نضيفة ثابتة تحت ===== */
+
 @S [data-testid="stElementContainer"]:has([data-testid="stChatInput"]),
 @S .element-container:has([data-testid="stChatInput"]){position:sticky !important;bottom:0;z-index:60;margin-top:6px;padding:18px 0 10px;background:transparent !important;box-shadow:none !important}
 @S [data-testid="stChatInput"]{background:transparent !important}
@@ -13524,11 +13128,11 @@ _ASSISTANT_CSS_T = """
 @S [data-testid="stChatInputSubmitButton"]:disabled{opacity:.35;box-shadow:none;transform:none}
 @S [data-testid="stChatInputSubmitButton"] svg{fill:#fff !important;color:#fff !important}
 
-/* زرار الإرفاق: أيقونة هادية، مش دايرة بنفسجي زي زرار الإرسال */
+
 @S [data-testid="stChatInputFileUploadButton"]{background:transparent !important;border:none !important;box-shadow:none !important;color:var(--muted) !important}
 @S [data-testid="stChatInputFileUploadButton"]:hover{color:#8B5CF6 !important}
 @S [data-testid="stChatInputFileUploadButton"] svg{fill:currentColor !important;color:inherit !important}
-/* شرايح الملفات في الرسايل */
+
 @S .ai-files{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 4px}
 @S .ai-file{display:inline-flex;align-items:center;gap:8px;max-width:100%;padding:5px 12px;border-radius:12px;font-size:12px;border:1px solid var(--border);
   background:var(--ai-soft);color:var(--text);direction:ltr;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -13536,7 +13140,7 @@ _ASSISTANT_CSS_T = """
 @S .ai-file em{font-style:normal;color:var(--muted)}
 @S [class*="st-key-ai_upload_area"]{margin-top:6px}
 
-/* iframe السكرول: مخفي */
+
 @S [data-testid="stElementContainer"]:has(iframe[height="0"]),
 @S .element-container:has(iframe[height="0"]){position:absolute !important;width:0 !important;height:0 !important;margin:0 !important;overflow:hidden;opacity:0;pointer-events:none}
 
@@ -13554,15 +13158,13 @@ _ASSISTANT_CSS_T = """
 
 
 def _assistant_css():
-    """بيرجّع الـ CSS مظبوط على الثيم الحالي (فاتح أو غامق)."""
     light = st.session_state.get("theme", "dark") == "light"
     return (_ASSISTANT_CSS_T.replace("__VARS__", _ASSISTANT_VARS_LIGHT if light else _ASSISTANT_VARS_DARK)
             .replace("@S", "html body .stApp:has(.ai-scope)"))
 
 
-# سكربت بيشيل الصفحة لآخر الشات. follow=True: بيفضل ماشي مع الرد وهو بيتكتب (بيقف لو الطالب لفّ بالماوس أو اللمس).
 _ASSISTANT_SCROLL_JS = """
-<script>/*__NONCE__*/
+<script>
 (function () {
   try {
     var d = window.parent.document;
@@ -13593,10 +13195,8 @@ _ASSISTANT_SCROLL_JS = """
 """
 
 
-# بيحط dir="auto" على كل فقرة وقايمة وعنوان وجدول في الرد: المتصفح يحدد اتجاه كل واحدة من أول حرف قوي فيها
-# (عربي = من اليمين وبالمحاذاة الصح، إنجليزي = من الشمال). بيشتغل كمان وقت ما الرد بيتكتب.
 _ASSISTANT_DIR_JS = """
-<script>/*__NONCE__*/
+<script>
 (function () {
   try {
     var d = window.parent.document;
@@ -13638,7 +13238,6 @@ def _assistant_scroll(follow=False):
 
 
 def _assistant_hero(student, track, level, n_trainings, mode, left):
-    """كارت الهيدر: اسم المساعد، حالته، التراك والمستوى، وعدّاد الرسائل المتبقية (من غير إيموجي)."""
     esc = html.escape
     pct = max(0, min(100, int(round(100.0 * left / max(1, ASSISTANT_DAILY_LIMIT)))))
 
@@ -13659,7 +13258,6 @@ def _assistant_hero(student, track, level, n_trainings, mode, left):
 
 
 def _assistant_meta(role, stamp):
-    """وقت الرسالة تحت الفقاعة. الكلاس ai-role-... بيحدد للـ CSS الرسالة دي من الطالب ولا من المساعد."""
     return f'<div class="ai-time ai-role-{"assistant" if role == "assistant" else "user"}">{html.escape(str(stamp or "")[11:16])}</div>'
 
 
@@ -13693,7 +13291,6 @@ def _assistant_render_files(files):
 
 
 def _assistant_render_msg(role, content, created_at=None, files=None):
-    """رسالة واحدة في الشات: النص، وبعده الملفات المرفقة (لو فيه)، والوقت."""
     with st.chat_message("assistant" if role == "assistant" else "user",
                          avatar=_AI_AVATAR if role == "assistant" else _USER_AVATAR):
         st.markdown(strip_emoji(content))
@@ -13720,7 +13317,6 @@ def student_assistant_screen():
     student = get_student(uid)
     track, level, trainings = _assistant_student_context(student)
 
-    # ترتيب العناصر في الصفحة (من فوق لتحت): الهيدر، الشات، الأدوات، رفع الملفات (لو الستريمليت قديم)، وأخيراً خانة الكتابة.
     hero = st.empty()
     chat_area = st.container(key="ai_chat_area")
     follow_area = st.container(key="ai_follow_area")
@@ -13728,7 +13324,7 @@ def student_assistant_screen():
 
     native = _assistant_native_files()
     fallback_files = []
-    if not native:        # ستريمليت قديم: رفع الملفات من هنا بدل خانة الشات
+    if not native:
         with upload_area:
             up_n = st.session_state.get("ai_up_n", 0)
             with st.expander(_qt("Attach files", "إرفاق ملفات")):
@@ -13736,7 +13332,6 @@ def student_assistant_screen():
                     _qt("Attach files", "إرفاق ملفات"), type=ASSISTANT_UPLOAD_TYPES, accept_multiple_files=True,
                     key=f"ai_up_{up_n}", label_visibility="collapsed") or []
 
-    # إعادة توليد آخر رد: بنمسح آخر سؤال/رد ونبعت السؤال تاني (ومعاه ملفاته)
     regen_text, regen_ids = None, []
     if st.session_state.pop("ai_regen", False):
         regen_text, regen_ids = _assistant_pop_last(uid)
@@ -13812,7 +13407,7 @@ def student_assistant_screen():
             prompt = str(prompt).strip()[:ASSISTANT_MAX_CHARS]
             now_ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             pdf_names = [str(getattr(f, "name", "")) for f in new_files if str(getattr(f, "name", "")).lower().endswith(".pdf")]
-            if pdf_names:        # PDF: المساعد بيرفض ويطلب PowerPoint من غير ما يكلّم الموديل
+            if pdf_names:
                 pdf_note = _qt("I can't read PDF files here. Please upload it as a PowerPoint (.pptx) file and I will go through it with you.", "مقدرش أقرا ملفات الـ PDF. ارفعه PowerPoint (.pptx) وأنا هراجعه معاك.")
                 shown = prompt + "\n\n[PDF: " + ", ".join(pdf_names) + "]"
                 if last_day != today_str:
@@ -13834,12 +13429,12 @@ def student_assistant_screen():
                 for nm, why in problems:
                     st.warning(f"{nm}: {why}")
                 if not sub_text and not starter and not records:
-                    prompt = ""              # كل الملفات اترفضت ومفيش كلام: مفيش حاجة تتبعت
+                    prompt = ""
             if prompt:
                 if last_day != today_str:
                     _assistant_day_sep(now_ts)
                 _assistant_render_msg("user", prompt, now_ts, records)
-                _assistant_scroll(follow=True)          # الصفحة تمشي مع الرد وهو بيتكتب
+                _assistant_scroll(follow=True)
                 if assistant_used_today(uid) >= ASSISTANT_DAILY_LIMIT:
                     st.warning(_qt(f"You reached today's limit ({ASSISTANT_DAILY_LIMIT} messages). Come back tomorrow.",
                                    f"وصلت للحد اليومي ({ASSISTANT_DAILY_LIMIT} رسالة). ارجع بكرة."))
@@ -13885,14 +13480,13 @@ def student_assistant_screen():
                     if reply:
                         assistant_save(uid, "assistant", reply)
                     else:
-                        _assistant_usage_add(uid, -1)       # الخدمة فشلت ومفيش رد خالص: الرسالة متتحسبش على الطالب
+                        _assistant_usage_add(uid, -1)
                     if new_files and fallback_files:
-                        st.session_state["ai_up_n"] = st.session_state.get("ai_up_n", 0) + 1   # نفضّي خانة الرفع
+                        st.session_state["ai_up_n"] = st.session_state.get("ai_up_n", 0) + 1
 
-    # بعد المعالجة: نقرا التاريخ تاني عشان الأزرار والتنزيل والعدّاد يشوفوا آخر حاجة
     final = read("SELECT id, role, content FROM ai_chats WHERE user_id=? ORDER BY id DESC LIMIT 60", (uid,))
     user_texts = [c for r, c in zip(final["role"], final["content"]) if r == "user"] if len(final) else []
-    ui_mode = _assistant_ui_mode(user_texts)            # بيتحدد من كلام الطالب، مش بيختاره بإيده
+    ui_mode = _assistant_ui_mode(user_texts)
     st.session_state["ai_ui_mode"] = ui_mode
     final = final.iloc[::-1] if len(final) else final
     left = max(0, ASSISTANT_DAILY_LIMIT - assistant_used_today(uid))
@@ -13902,7 +13496,6 @@ def student_assistant_screen():
             st.button(_qt("Check my account", "افحص حسابي"), key="ai_tool_checkup", icon=":material/fact_check:",
                       on_click=_assistant_run_checkup, args=(uid, student))
         if len(final):
-            # أزرار متابعة سريعة بعد آخر رد
             if final["role"].iloc[-1] == "assistant":
                 follow_set = ASSISTANT_FOLLOWUPS.get(ui_mode) or ASSISTANT_FOLLOWUPS["general"]
                 follow = [_qt(f[0], f[1]) for f in follow_set]
@@ -13918,8 +13511,8 @@ def student_assistant_screen():
             st.caption(_qt("Do not share passwords or personal data, and do not upload files that contain them. Answers can be wrong, so test the code before you rely on it.",
                            "ماتشاركش باسوردات أو بيانات شخصية وماترفعش ملفات فيها حاجة زي كده. الإجابات ممكن تبقى غلط، فجرّب الكود قبل ما تعتمد عليه."))
             if not prompt:
-                _assistant_scroll(follow=False)         # أول ما الصفحة تفتح: ننزل لآخر الشات
-        else:                                           # الدعم متاح حتى لو الشات لسه فاضي
+                _assistant_scroll(follow=False)
+        else:
             _assistant_support_ui(st.columns([1, 3])[0], student)
 
 
@@ -13974,7 +13567,6 @@ SCREENS = {
     },
 }
 
-# صفحات مشتركة بين كل الأدوار (مش في القايمة)
 DETAIL_SCREENS = {"Training": training_page, "Channel": channel_page}
 
 
@@ -13996,12 +13588,8 @@ def render_page():
         screens.get(page, screens[MENUS[role][0]])()
 
 
-# =====================================================
-# CHRISTMAS: ثلج واقعي (3 طبقات عمق + رياح) + أضواء دافية + بانر أنيق + عداد تنازلي
-# =====================================================
 
 def xmas_enabled():
-    """الأدمن شغّلها؟ (الافتراضي: شغالة)"""
     try:
         return wl_get("xmas_on", 1) > 0
     except Exception:
@@ -14009,12 +13597,10 @@ def xmas_enabled():
 
 
 def _eg_now():
-    """الوقت الحالي بتوقيت مصر (UTC+2 في الشتا)، عشان رأس السنة تيجي في وقتها عند الطلبة."""
     return datetime.utcnow() + timedelta(hours=2)
 
 
 def xmas_active():
-    """شغالة فعلاً: الأدمن مفعّلها + إحنا في الموسم (من 1 ديسمبر لحد يوم 1 يناير بس)."""
     today = _eg_now()
     in_season = today.month == 12 or (today.month == 1 and today.day == 1)
     return in_season and xmas_enabled()
@@ -14043,10 +13629,9 @@ XMAS_JS = r"""
   var snowOff = false;
   var lowEnd = !!((P.navigator.hardwareConcurrency && P.navigator.hardwareConcurrency <= 4) ||
                   (P.navigator.deviceMemory && P.navigator.deviceMemory <= 4));
-  snowOff = lowEnd;                                          // جهاز ضعيف: الثلج مقفول افتراضياً (الطالب يقدر يفتحه من الزرار)
+  snowOff = lowEnd;
   try { var _sp = P.localStorage.getItem('gx_snow_off'); if (_sp !== null) snowOff = (_sp === '1'); } catch (e) {}
 
-  // ---------- ستايل ----------
   var st = D.createElement('style'); st.id = 'gx-style';
   st.textContent =
     '#gx-lights{position:fixed;top:0;left:0;right:0;pointer-events:none;z-index:999995;overflow:hidden;}' +
@@ -14076,7 +13661,6 @@ XMAS_JS = r"""
     '@media (prefers-reduced-motion: reduce),(max-width:700px){.gx-bulb,.gx-bauble{animation:none;}}';
   D.head.appendChild(st);
 
-  // ---------- أضواء دافية على سلك ----------
   var lights = D.createElement('div'); lights.id = 'gx-lights';
   var warm = [
     ['#FFE6B0', 'rgba(255,214,140,.75)', 'rgba(255,190,95,.32)'],
@@ -14104,7 +13688,7 @@ XMAS_JS = r"""
     var bz = D.createElement('div'); bz.id = 'gx-baubles'; var bh = '';
     for (var q = 1; q < n; q++) {
       var bx = q * sw;
-      if (!small && Math.abs(bx - W / 2) < 130) continue;           // بعيد عن العداد اللي في نص التوب بار
+      if (!small && Math.abs(bx - W / 2) < 130) continue;
       var bc = BAUBLES[(q * 3 + 1) % 4], sz = (small ? 15 : 18) + (q % 3) * 2, ln = 6 + (q * 5) % 5;
       bh += '<b class="gx-bauble" style="left:' + bx.toFixed(1) + 'px;top:1px;--l:' + ln + 'px;--s:' + sz + 'px;--c1:' + bc[0] + ';--c2:' + bc[1] + ';--c3:' + bc[2] +
             ';--d:' + (4.6 + (q % 4) * 0.9).toFixed(1) + 's;--dl:-' + ((q * 1.3) % 5).toFixed(1) + 's"><i></i></b>';
@@ -14114,11 +13698,10 @@ XMAS_JS = r"""
   buildLights();
   D.body.appendChild(lights);
 
-  // ---------- ثلج واقعي ----------
   var canvas = D.createElement('canvas'); canvas.id = 'gx-snow';
   var ctx = canvas.getContext('2d'), dpr = Math.min(P.devicePixelRatio || 1, 1.5);
   var sprites = {};
-  function sprite(r, soft) {                       // ندفة ناعمة الحواف (مش دايرة صلبة)
+  function sprite(r, soft) {
     var key = Math.round(r * 4) + (soft ? 's' : 'h');
     if (sprites[key]) return sprites[key];
     var size = Math.ceil(r * 4), c = D.createElement('canvas');
@@ -14130,7 +13713,7 @@ XMAS_JS = r"""
     g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
     return (sprites[key] = { c: c, size: size });
   }
-  var LAYERS = [   // بعيد: صغير وبطيء | وسط | قريب: كبير ومموّه وأسرع
+  var LAYERS = [
     { r: [0.8, 1.5], v: [20, 36],  a: [0.35, 0.6],  wind: 0.5, sway: [4, 10],  soft: false, n: small ? 14 : 34 },
     { r: [1.4, 2.4], v: [42, 72],  a: [0.5, 0.8],   wind: 1.0, sway: [8, 18],  soft: false, n: small ? 10 : 24 },
     { r: [3.2, 5.2], v: [85, 135], a: [0.35, 0.6],  wind: 1.7, sway: [14, 28], soft: true,  n: small ? 3  : 6  }
@@ -14149,8 +13732,7 @@ XMAS_JS = r"""
   LAYERS.forEach(function (L) { for (var i = 0; i < L.n; i++) flakes.push(spawn(L, true)); });
   D.body.appendChild(canvas);
 
-  // ---------- تلج بيترسب على خانة الكتابة والزراير، والماوس بيكنسه ----------
-  var debris = [], targets = [], scanAt = 0, mx = null, my = null, held = null, thrown = [];          // held: العنصر اللي كورته ماسكة في الماوس
+  var debris = [], targets = [], scanAt = 0, mx = null, my = null, held = null, thrown = [];
   function burst(x, y, count) {
     for (var k = 0; k < count && debris.length < 220; k++)
       debris.push({ x: x, y: y, r: 1 + Math.random() * 2.6, life: 0.5 + Math.random() * 0.8, vx: (Math.random() - 0.5) * 420, vy: -60 - Math.random() * 260 });
@@ -14163,7 +13745,7 @@ XMAS_JS = r"""
       g.beginPath(); g.arc(Math.random() * size, Math.random() * size, 0.4 + Math.random() * rmax, 0, 6.283); g.fill();
     }
   }
-  function makeBall() {                                            // كورة بحواف مش منتظمة وحبيبات ونتوءات
+  function makeBall() {
     var c = D.createElement('canvas'); c.width = c.height = 128;
     var g = c.getContext('2d');
     g.beginPath();
@@ -14187,7 +13769,7 @@ XMAS_JS = r"""
     ctx.shadowColor = 'rgba(0,0,0,.4)'; ctx.shadowBlur = r * 0.6; ctx.shadowOffsetY = r * 0.3;
     ctx.rotate(spin); var d = r * 2.2; ctx.drawImage(ballImg, -d / 2, -d / 2, d, d); ctx.rotate(-spin);
     ctx.shadowColor = 'transparent';
-    var sh = ctx.createRadialGradient(-r * 0.4, -r * 0.45, r * 0.15, 0, 0, r);      // النور ثابت والكورة بتلف
+    var sh = ctx.createRadialGradient(-r * 0.4, -r * 0.45, r * 0.15, 0, 0, r);
     sh.addColorStop(0, 'rgba(255,255,255,.5)'); sh.addColorStop(0.55, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(60,90,160,.5)');
     ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(0, 0, r * 0.98, 0, 6.283); ctx.fill();
     ctx.restore();
@@ -14217,7 +13799,7 @@ XMAS_JS = r"""
       var pad = Math.min(22, b.height / 2), wd = b.width - 2 * pad, n = Math.max(3, Math.floor(wd / 5));
       var h = el.__gxH;
       if (!h || h.length !== n) h = el.__gxH = new Array(n).fill(0);
-      for (var k = 0, drops = Math.ceil(n / 14); k < drops; k++) {          // ندف بتقع وتتراكم
+      for (var k = 0, drops = Math.ceil(n / 14); k < drops; k++) {
         var j = Math.random() * n | 0;
         for (var q = -2; q <= 2; q++) if (j + q >= 0 && j + q < n) h[j + q] = Math.min(max * (0.68 + 0.2 * Math.sin((j + q) * 0.33 + t) + 0.12 * Math.sin((j + q) * 0.91)), h[j + q] + (3 - Math.abs(q)) * dt * 0.7);
       }
@@ -14225,7 +13807,7 @@ XMAS_JS = r"""
       var x0 = b.left + pad, step = wd / (n - 1), y = b.top + 1.5;
       ctx.beginPath(); ctx.moveTo(x0 - 5, y);
       for (var i = 0; i < n; i++) {
-        var edge = Math.min(1, (i + 1) / 4, (n - i) / 4);                  // أطراف مدورة
+        var edge = Math.min(1, (i + 1) / 4, (n - i) / 4);
         ctx.lineTo(x0 + i * step, y - h[i] * edge);
       }
       ctx.lineTo(x0 + wd + 5, y); ctx.closePath();
@@ -14237,10 +13819,10 @@ XMAS_JS = r"""
         var gc = D.createElement('canvas'); gc.width = gc.height = 64; speckle(gc.getContext('2d'), 64, 260, 1.1);
         grain = ctx.createPattern(gc, 'repeat');
       }
-      ctx.fillStyle = grain; ctx.fill();                                   // ملمس الحبيبات
+      ctx.fillStyle = grain; ctx.fill();
     }
     ctx.fillStyle = '#f4f8ff';
-    for (var i = debris.length - 1; i >= 0; i--) {                           // التلج المتطاير
+    for (var i = debris.length - 1; i >= 0; i--) {
       var d = debris[i];
       d.vy += 620 * dt; d.x += d.vx * dt; d.y += d.vy * dt; d.life -= dt;
       if (d.life <= 0 || d.y > H) { debris.splice(i, 1); continue; }
@@ -14255,7 +13837,7 @@ XMAS_JS = r"""
     if (snowOff) { held = null; return; }
     if (held) {
       var r = held.el.getBoundingClientRect();
-      if (!held.el.isConnected || my < r.top - 45 || my > r.top + 24) held = null;          // سابها: تفضل مكانها
+      if (!held.el.isConnected || my < r.top - 45 || my > r.top + 24) held = null;
       else { held.ball.off = mx - r.left; collide(held.el, held.ball, r); }
     }
     for (var t = 0; t < targets.length; t++) {
@@ -14263,14 +13845,14 @@ XMAS_JS = r"""
       var b = el.getBoundingClientRect();
       if (my < b.top - 30 || my > b.top + 16 || mx <= b.left + 12 || mx >= b.right - 12) continue;
       var list = el.__gxBalls || (el.__gxBalls = []);
-      if (!held) {                                                   // لمس كورة موجودة: يمسكها
+      if (!held) {
         for (var j = 0; j < list.length; j++)
           if (Math.abs(mx - b.left - list[j].off) <= list[j].r + 6) { held = { el: el, ball: list[j] }; break; }
       }
       var pad = Math.min(22, b.height / 2), step = (b.width - 2 * pad) / (h.length - 1);
       for (var i = 0; i < h.length; i++) {
         if (Math.abs(b.left + pad + i * step - mx) > 24 || h[i] < 1.2) continue;
-        if (!held) {                                                 // مفيش كورة هنا: نكوّن واحدة جديدة
+        if (!held) {
           if (list.length >= 8) break;
           var nb = { off: mx - b.left, r: 7 }; list.push(nb); held = { el: el, ball: nb };
         }
@@ -14280,7 +13862,7 @@ XMAS_JS = r"""
       if (held && held.el === el) collide(el, held.ball, b);
     }
   };
-  function collide(el, me, b) {                                     // الكور بتزق بعضها، واللي يوصل للطرف يقع
+  function collide(el, me, b) {
     var list = el.__gxBalls;
     for (var pass = 0; pass < 4; pass++)
       for (var i = 0; i < list.length; i++)
@@ -14304,13 +13886,13 @@ XMAS_JS = r"""
 
   var last = 0;
   function tick(now) {
-    if (snowOff) { P.__gxRaf = 0; return; }                 // الثلج مقفول: مفيش لوب شغّال خالص
+    if (snowOff) { P.__gxRaf = 0; return; }
     P.__gxRaf = P.requestAnimationFrame(tick);
-    if (D.hidden) { last = now; return; }                    // التاب مخفي: مفيش رسم
-    if (now - last < 33) return;                             // 30 فريم في الثانية كفاية للثلج
+    if (D.hidden) { last = now; return; }
+    if (now - last < 33) return;
     var dt = Math.min(0.05, (now - last) / 1000 || 0.033); last = now;
     ctx.clearRect(0, 0, W, H);
-    var wind = Math.sin(now / 7000) * 16 + Math.sin(now / 2700 + 1.3) * 8 + 4;   // رياح بتتغير بالراحة
+    var wind = Math.sin(now / 7000) * 16 + Math.sin(now / 2700 + 1.3) * 8 + 4;
     for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
       f.ph += dt * f.f;
@@ -14320,7 +13902,7 @@ XMAS_JS = r"""
       if (f.x < -24) f.x = W + 20; else if (f.x > W + 24) f.x = -20;
       var s = sprite(f.r, f.L.soft);
       ctx.globalAlpha = f.a;
-      if (f.L.soft && i % 2) {                                   // بلورة سداسية بتلف
+      if (f.L.soft && i % 2) {
         ctx.save(); ctx.translate(f.x, f.y); ctx.rotate(f.ph * 0.6); ctx.strokeStyle = '#eef4ff'; ctx.lineWidth = 1.1; ctx.globalAlpha = 0.85;
         for (var a = 0; a < 6; a++) {
           ctx.rotate(Math.PI / 3); ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, f.r * 2);
@@ -14341,7 +13923,6 @@ XMAS_JS = r"""
   };
   P.addEventListener('resize', P.__gxResize);
 
-  // ---------- زرار الطالب ----------
   var btn = D.createElement('button'); btn.id = 'gx-toggle'; btn.type = 'button'; btn.title = 'Snow on/off';
   btn.innerHTML = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">' +
                   '<path d="M12 2v20M3.3 7l17.4 10M3.3 17L20.7 7M12 5l-2.2-2M12 5l2.2-2M12 19l-2.2 2M12 19l2.2 2"/></svg>';
@@ -14354,7 +13935,6 @@ XMAS_JS = r"""
   };
   D.body.appendChild(btn);
 
-  // ---------- لمعة ذهبية: شرارات صغيرة جداً على الأزرار الرئيسية ----------
   var spark = null, sctx = null, sparts = [], sraf = 0, slast = 0, glow = null;
   function glowSprite() {
     if (glow) return glow;
@@ -14412,10 +13992,8 @@ XMAS_JS = r"""
   D.addEventListener('pointerdown', P.__gxPd, true);
   D.addEventListener('mouseover', P.__gxMov, true);
 
-  // ---------- العداد التنازلي (بتوقيت جهاز الطالب) ----------
   function pad(n) { return n < 10 ? '0' + n : '' + n; }
   function put(el, k, v) { var n = el.querySelector('[data-u="' + k + '"]'); if (!n) return; var t = n.firstChild; if (t && t.nodeType === 3) { if (t.nodeValue !== v) t.nodeValue = v; } else n.textContent = v; }
-  // ---------- ألعاب نارية هادية (شرارات بتنزل بالجاذبية وبتخفت) ----------
   function fireworks(ms) {
     if (reduce || P.__gxFwBusy) return;
     P.__gxFwBusy = true;
@@ -14467,7 +14045,7 @@ XMAS_JS = r"""
     }
     P.requestAnimationFrame(frame);
   }
-  function maybeFw(year, live) {                 // مرة واحدة لكل متصفح، إلا لو العداد خلص قدام عينه
+  function maybeFw(year, live) {
     var key = 'gx_fw_' + year;
     try { if (!live && P.localStorage.getItem(key)) return; P.localStorage.setItem(key, '1'); } catch (e) {}
     fireworks(live ? 11000 : 7000);
@@ -14503,7 +14081,6 @@ XMAS_JS = r"""
 
 
 def inject_xmas():
-    """بيحط الثلج والأضواء في الصفحة الأم. بيتشغّل بس لما الحالة تتغير في الجلسة."""
     on = xmas_active()
     if st.session_state.get("_xmas_state") == on:
         return
@@ -14511,7 +14088,6 @@ def inject_xmas():
     try:
         import streamlit.components.v1 as components
         js = XMAS_JS.replace("__ON__", "true" if on else "false")
-        # السكربت بيتزرع في الصفحة الأم نفسها: لو اشتغل جوه الـ iframe كان بيتوقف أول ما Streamlit يمسحه (تغيير الصفحة)
         loader = ("(function(){try{var P=window.parent,D=P.document;var o=D.getElementById('gx-script');if(o)o.remove();"
                   "var s=D.createElement('script');s.id='gx-script';s.textContent=" + json.dumps(js) + ";D.head.appendChild(s);}catch(e){}})();")
         components.html("<script>" + loader + "</script>", height=0)
@@ -14520,7 +14096,6 @@ def inject_xmas():
 
 
 def xmas_next_milestone():
-    """العداد التنازلي لنهاية السنة: رأس السنة 1/1 الساعة 12 بالليل."""
     now = _eg_now()
     sy = now.year if now.month == 12 else now.year - 1
     when = datetime(sy + 1, 1, 1)
@@ -14612,7 +14187,7 @@ def xmas_banner_css():
     .dh .xmas-count { margin-top: 10px; padding: 7px 12px; gap: 10px; flex-wrap: wrap; max-width: 100%; }
     .dh .xc-u b { font-size: 18px; } .dh .xny-t { font-size: 22px; } .dh .xmas-ny { flex-wrap: wrap; }
     @media (prefers-reduced-motion: reduce) { .xmas-bokeh, .xny-t, .xmas-ny { animation: none; } }
-    /* عداد من غير خلفية: أرقام نضيفة بفواصل رفيعة */
+    
     .xmas-count, .xmas-tb .xmas-count, .dh .xmas-count { background: none !important; border: none !important; box-shadow: none !important; padding: 0 !important;
         border-radius: 0 !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; gap: 0 !important; }
     .xmas-ny, .xmas-tb .xmas-ny { background: none !important; border: none !important; box-shadow: none !important; padding: 0 !important; }
@@ -14634,7 +14209,6 @@ def xmas_banner_css():
 
 
 def xmas_welcome_dialog(user):
-    """رسالة ترحيب موسمية بسيطة: بتظهر مرة واحدة بس لكل طالب في الموسم."""
     try:
         if not xmas_active() or (user or {}).get("role") != "student" or st.session_state.get("page") != "Dashboard":
             return
@@ -14663,7 +14237,6 @@ def xmas_welcome_dialog(user):
 
 
 def xmas_admin_panel():
-    """زرار الأدمن لتشغيل وإيقاف تأثيرات الكريسماس."""
     with st.expander("Christmas effects", expanded=False):
         cur = xmas_enabled()
         on = st.toggle("Snow, lights, greeting and countdown", value=cur, key="xmas_toggle",
@@ -14705,7 +14278,7 @@ html body .stApp .st-key-auth_tabs::before, html body .stApp .st-key-auth_admin_
 html body .stApp [class*="st-key-side_panel"] [data-testid="stIconMaterial"]::before { animation: none !important; }
 html body .stApp [class*="st-key-tcard_"], html body .stApp [data-testid="stVerticalBlockBorderWrapper"] { box-shadow: none !important; }
 
-/* بدون علامة التحميل: الشريط المتحرك فوق، ودوّارة Running، وتعتيم العناصر وقت إعادة التشغيل */
+
 html body .stApp[data-test-script-state="running"] header[data-testid="stHeader"]::after,
 html body .stApp header[data-testid="stHeader"]::after { content: none !important; display: none !important; animation: none !important; }
 html body .stApp [data-testid="stDecoration"] { display: none !important; animation: none !important; }
@@ -14719,10 +14292,6 @@ html body .stApp * { scroll-behavior: auto !important; }
 
 
 def page_transition():
-    """انيميشن دخول بعد أي انتقال بين صفحات (opacity + transform بس = خفيف على الجهاز):
-    - الاتجاه بيتغير: النزول في القايمة بيدخّل المحتوى من تحت، والطلوع من فوق، وفتح صفحة تفاصيل من اليمين، والرجوع منها من الشمال.
-    - العناصر بتدخل واحد ورا التاني، وعنوان الصفحة في الشريط العلوي بينزلق، وفي خط تقدّم رفيع فوق بيعدّي.
-    الانيميشن بيتعاد بس لما الصفحة تتغير: بنبدّل اسم الـ keyframes (0/1) فالمتصفح يبدأه من الأول."""
     ss = st.session_state
     page = ss.get("page")
     if ss.get("_pt_page") != page:
@@ -14788,13 +14357,13 @@ def main():
     load_fixes_css()
     load_icon_css()
     inject_xmas()
-    _gm = os.environ.get("GCODE_GLASS", "lite").strip().lower()   # 0 = من غير زجاج، lite = أخف على القوايم
+    _gm = os.environ.get("GCODE_GLASS", "lite").strip().lower()
     if _gm not in ("0", "off", "false"):
         md(glass_css(light=st.session_state.get("theme", "dark") == "light", lite=(_gm == "lite")))
     md(palette_css(light=st.session_state.get("theme", "dark") == "light"))
     md(PERF_CSS)
     if i18n:
-        i18n.render_switch()   # زرار العربي / English + اتجاه RTL
+        i18n.render_switch()
 
     sync_auth_cookie()
     user = current_user()
@@ -14809,7 +14378,7 @@ def main():
             return
 
         outcome, message = google_sign_in(identity)
-        if outcome == "new":          # الحسابات الجديدة بجوجل طلبة بس
+        if outcome == "new":
             if create_google_user(identity, "student"):
                 st.rerun()
             google_error_screen("We could not create your account. Please try again.")
@@ -14835,9 +14404,6 @@ def main():
 
 
 
-# =====================================================
-# 21. EXTRAS: صفحة الأوف لاين، Quiz، نقاط، شات، تذكيرات، إشعارات، عروض، تقارير
-# =====================================================
 import math
 import random
 import smtplib
@@ -14848,11 +14414,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-_ns = {}            # namespace بتاع main.py (بيتملى في install)
-_ready = False      # الجداول اتعملت؟
+_ns = {}
+_ready = False
 _last_reminder_run = 0.0
 
-# الأسماء اللي محتاجينها من main.py (بتتنسخ لجلوبال الملف ده في install)
 _NEEDED = [
     "connect", "migrate", "one", "write", "read", "md", "esc", "spacer",
     "page_header", "section_title", "empty_state", "metric_card",
@@ -14862,9 +14427,6 @@ _NEEDED = [
     "show_flash", "media_path", "VIDEO_MIME", "STATIC_SERVING",
 ]
 
-# =====================================================
-# الجداول
-# =====================================================
 
 TABLES = [
     """CREATE TABLE IF NOT EXISTS quiz_settings (
@@ -14930,7 +14492,6 @@ TABLES = [
 
 @st.cache_resource(show_spinner=False)
 def _runtime_state():
-    """حالة بتفضل عايشة بين الضغطات (الجلسة بتتعاد كلها مع كل ضغطة، فمينفعش نخزّن فيها توقيت)."""
     return {"reminders": 0.0, "housekeeping": 0.0}
 
 
@@ -14946,7 +14507,7 @@ def _init_once():
             conn.execute(ddl)
         if "email_verified" not in table_columns(conn, "users"):
             conn.execute("ALTER TABLE users ADD COLUMN email_verified INTEGER DEFAULT 0")
-            conn.execute("UPDATE users SET email_verified=1")   # الحسابات القديمة بتتعتبر مؤكدة
+            conn.execute("UPDATE users SET email_verified=1")
         migrate(conn, "quiz_settings", {
             "time_limit_min": "INTEGER DEFAULT 0", "max_attempts": "INTEGER DEFAULT 0",
             "questions_per_attempt": "INTEGER DEFAULT 0", "shuffle": "INTEGER DEFAULT 1",
@@ -14969,15 +14530,11 @@ def _init_once():
 
 
 def _q(sql, params=()):
-    """استعلام من غير كاش (للشات واللوحات اللي لازم تبقى لحظية)."""
     with closing(connect()) as conn:
         df = pd.read_sql_query(sql, conn, params=params)
     return df.astype(object).where(df.notna(), None)
 
 
-# =====================================================
-# أدوات عامة: تواريخ ووقت
-# =====================================================
 
 _DATE_FORMATS = ("%Y-%m-%d", "%d %B %Y", "%d %b %Y", "%d/%m/%Y",
                  "%B %d, %Y", "%b %d, %Y", "%d-%m-%Y")
@@ -15002,7 +14559,6 @@ def parse_any_date(text):
 
 
 def parse_clock(text):
-    """'3:20' أو '1:02:10' أو '95' (ثواني) -> ثواني، أو None."""
     t = str(text or "").strip()
     if re.fullmatch(r"\d+", t):
         return int(t)
@@ -15022,7 +14578,6 @@ def fmt_clock(seconds):
 
 
 def parse_schedule(text):
-    """كل سطر: 'YYYY-MM-DD HH:MM | الموضوع'. بيرجع [(when, topic)]."""
     rows = []
     for line in str(text or "").splitlines():
         line = line.strip()
@@ -15033,9 +14588,6 @@ def parse_schedule(text):
     return rows
 
 
-# =====================================================
-# 11. العروض (سعر مخفض لحد تاريخ)
-# =====================================================
 
 def _offer_is_active(offer_price, offer_ends):
     if offer_price is None or not offer_ends:
@@ -15061,7 +14613,6 @@ def _wrap_list_trainings(orig):
     def list_trainings(*args, **kwargs):
         df = orig(*args, **kwargs)
         user = current_user() or {}
-        # الطالب بس بيشوف السعر المخفض. الدكتور والأدمن بيشوفوا السعر الأصلي عشان التعديل ما يبوّظوش.
         if df.empty or user.get("role") != "student" or "offer_price" not in df.columns:
             return df
         df = df.copy()
@@ -15081,7 +14632,6 @@ def _wrap_request_enrollment(orig):
         write("DELETE FROM waitlist WHERE course_id=? AND student_id=?", (int(training_id), int(student_id)))
         price = _effective_price_for(int(training_id))
         base = one("SELECT price FROM courses WHERE id=?", (int(training_id),))
-        # لو في عرض شغال، السعر بيتثبّت للطلب ده حتى لو العرض خلص بعدين
         if base and price < float(base["price"] or 0):
             write("UPDATE enrollments SET paid_price=? WHERE course_id=? AND student_id=? "
                   "AND paid_price IS NULL", (price, int(training_id), int(student_id)))
@@ -15112,9 +14662,6 @@ def _offer_banner(course):
                f"{price_label(orig_price)}. Ends on {course['offer_ends']}.")
 
 
-# =====================================================
-# 10. إشعارات إيميل / واتساب
-# =====================================================
 
 def _smtp_ready():
     return all(os.environ.get(k) for k in ("GCODE_SMTP_HOST", "GCODE_SMTP_USER", "GCODE_SMTP_PASS"))
@@ -15142,7 +14689,6 @@ def send_email(to, subject, body):
 
 
 def send_whatsapp_text(phone, text):
-    """بيستخدم قالب (Template) معتمد في Meta فيه متغير واحد في الـ body."""
     clean = " ".join(str(text).split())[:900]
     payload = {
         "messaging_product": "whatsapp",
@@ -15229,9 +14775,6 @@ def _wrap_notifications_screen(orig):
     return notifications_screen
 
 
-# =====================================================
-# 9. تذكيرات تلقائية
-# =====================================================
 
 def _claim(key):
     with closing(connect()) as conn:
@@ -15246,7 +14789,6 @@ def _admin_ids():
 
 
 def check_seats():
-    """تنبيه الأدمن لما يفضل مقعد واحد، ولما التدريب يتملى."""
     courses = _q("""SELECT c.id, c.title, c.seats,
                            (SELECT COUNT(*) FROM enrollments e
                             WHERE e.course_id=c.id AND e.status='Accepted') AS accepted
@@ -15266,7 +14808,6 @@ def check_seats():
 
 
 def run_reminders():
-    """بتتشغّل مرة كل 30 دقيقة كحد أقصى (ستريمليت مفيهوش مجدول، فبتشتغل لما حد يفتح المنصة)."""
     state = _runtime_state()
     now = time.time()
     if now - state["reminders"] < 1800:
@@ -15306,19 +14847,16 @@ def _wrap_set_enrollment_status(orig):
         try:
             if result and result[0]:
                 if status == "Accepted":
-                    freeze_enrollment(enrollment_id)     # تاريخ القبول + تثبيت مبالغ التقسيط
+                    freeze_enrollment(enrollment_id)
                     check_seats()
                 else:
-                    process_waitlists()      # مقعد اتفضى: نبلّغ أول واحد في الانتظار
+                    process_waitlists()
         except Exception:
             pass
         return result
     return set_enrollment_status
 
 
-# =====================================================
-# 7. نقاط وشارات
-# =====================================================
 
 BADGES = {
     "first_playlist": ("First Playlist", "Finished your first playlist"),
@@ -15330,10 +14868,9 @@ BADGES = {
 
 
 def award(student_id, points, reason, ref):
-    """بيدّي نقاط مرة واحدة لكل (سبب + مرجع) عشان ما يتكررش."""
     if one("SELECT 1 AS x FROM points_log WHERE student_id=? AND reason=? AND ref=?",
            (int(student_id), reason, str(ref))):
-        return   # اتحسبت قبل كده (ومن غير كتابة جديدة عشان الكاش ما يتمسحش على الفاضي)
+        return
     write("""INSERT OR IGNORE INTO points_log (student_id, points, reason, ref, created_at)
              VALUES (?,?,?,?,?)""",
           (int(student_id), int(points), reason, str(ref), datetime.now().isoformat()))
@@ -15387,7 +14924,7 @@ def _wrap_add_note(orig):
                 done_today = int(one("""SELECT COUNT(*) AS c FROM points_log WHERE student_id=?
                                         AND reason='question' AND substr(created_at,1,10)=?""",
                                      (student["id"], today))["c"] or 0)
-                if done_today < 5:   # حد أقصى 5 أسئلة بنقاط في اليوم
+                if done_today < 5:
                     award(student["id"], 5, "question", datetime.now().isoformat())
     return add_note
 
@@ -15411,7 +14948,6 @@ _HONOR_CSS = """<style>
 
 
 def honor_list_html(top, my_id):
-    """أول 3 على منصة تتويج، والباقي صفوف مرتبة، وصف الطالب نفسه متعلّم."""
     podium, rows = [], []
     for rank, r in enumerate(top.itertuples(), 1):
         name = " ".join(str(r.name or "").split()) or "Student"
@@ -15482,9 +15018,6 @@ def honor_board_screen():
 
 
 
-# =====================================================
-# 6. Quiz بعد البلاي ليست
-# =====================================================
 
 QUIZ_DEFAULTS = {"pass_percent": 60, "time_limit_min": 0, "max_attempts": 0,
                  "questions_per_attempt": 0, "shuffle": 1, "show_answers": 1}
@@ -15538,7 +15071,6 @@ def _start_quiz_run(tid, qs, cfg):
 
 
 def quiz_review_ui(tid, pop=False):
-    """بيعرض نتيجة آخر محاولة ومراجعة الإجابات (لو الدكتور مفعّل ده)."""
     key = f"quiz_result_{tid}"
     res = st.session_state.pop(key, None) if pop else st.session_state.get(key)
     if not res:
@@ -15635,7 +15167,7 @@ def quiz_ui(student, tid, quiz):
         return
 
     elapsed = time.time() - run["started"]
-    late = bool(limit) and elapsed > limit + 20     # 20 ثانية سماح للنت
+    late = bool(limit) and elapsed > limit + 20
     rows, right = [], 0
     for it, chosen in zip(items, answers):
         q = by_id[it["qid"]]
@@ -15684,9 +15216,6 @@ def _wrap_progress_header(orig):
     return progress_header
 
 
-# =====================================================
-# 2. مشغّل الفيديو (سرعة + ملاحظات بدقيقة)
-# =====================================================
 
 PLAYER_HTML = """
 <style>
@@ -15719,9 +15248,9 @@ PLAYER_HTML = """
   var v=document.getElementById('v'), wrap=document.getElementById('wrap'), start=__START__, notes=__NOTES__, WM=__WM__;
   function fmt(s){s=Math.floor(s);var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;
     return (h?h+':':'')+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0');}
-  /* منع القايمة اليمين والسحب */
+  
   ['contextmenu','dragstart'].forEach(function(ev){ document.addEventListener(ev,function(e){e.preventDefault();},true); });
-  /* علامة مائية باسم الطالب بتتحرك (بتفضل ظاهرة في الفل سكرين لأنها جوه نفس العنصر) */
+  
   if(WM){ var els=[]; for(var i=0;i<2;i++){ var d=document.createElement('div'); d.className='wm'; d.textContent=WM; wrap.appendChild(d); els.push(d); }
     var move=function(){ els.forEach(function(d){ d.style.left=(Math.random()*55+4)+'%'; d.style.top=(Math.random()*70+8)+'%'; }); };
     move(); setInterval(move,7000); }
@@ -15774,7 +15303,6 @@ def _wrap_play_video(orig):
             ext = path.suffix.lower().lstrip(".")
             chips = [] if notes.empty else [{"t": int(r["seconds"]), "body": str(r["body"])[:40]}
                                             for _, r in notes.iterrows()]
-            # علامة مائية باسم ورقم الطالب: لو الفيديو اتسرّب نعرف مين سرّبه
             wm = ""
             if student:
                 wm = f"{student['name'] or user.get('name') or ''} \u2022 {student['phone'] or student['email'] or ''}"
@@ -15832,9 +15360,6 @@ def _time_notes_ui(student_id, video_id, notes, speed_available):
                 st.rerun()
 
 
-# =====================================================
-# 8. شات مجموعة الدراسة
-# =====================================================
 
 def _can_access(user, tid):
     role = user.get("role")
@@ -15890,9 +15415,6 @@ def _wrap_training_page(orig):
     return training_page
 
 
-# =====================================================
-# 1. صفحة تفاصيل الأوف لاين
-# =====================================================
 
 def maps_link(course):
     url = str(course.get("map_url") or "").strip()
@@ -15973,9 +15495,6 @@ def _wrap_offline_card(orig):
     return offline_card
 
 
-# =====================================================
-# أدوات الدكتور والأدمن: Quiz / تفاصيل الأوف لاين / العروض
-# =====================================================
 
 def _tool_pool(user):
     raw = _ns["_orig_list_trainings"]
@@ -15993,13 +15512,6 @@ def _pick_training(pool, key, label="Training"):
 
 
 def parse_bulk_questions(text):
-    """
-    كل سؤال في بلوك، والبلوكات بينها سطر فاضي:
-      نص السؤال
-      *الإجابة الصح (قبلها نجمة)
-      إجابة غلط
-      ? شرح الإجابة (اختياري)
-    """
     questions, errors = [], []
     blocks = re.split(r"\n\s*\n", str(text or "").replace("\r", "").strip())
     for n, block in enumerate(b for b in blocks if b.strip()):
@@ -16317,9 +15829,6 @@ def tools_screen():
             _offline_tab(pool)
 
 
-# =====================================================
-# 12. تقارير شهرية للأدمن
-# =====================================================
 
 def _month_options(n=12):
     y, m = date.today().year, date.today().month
@@ -16409,16 +15918,13 @@ def reports_screen():
         d2.caption("Install openpyxl (pip install openpyxl) to export Excel.")
 
 
-# =====================================================
-# حسابات وأمان: نسيت كلمة السر + تأكيد الإيميل + قفل محاولات الدخول الغلط
-# =====================================================
 
 BASE_URL = os.environ.get("GCODE_BASE_URL", "http://localhost:8501").rstrip("/")
-LOGIN_MAX_FAILS = 5              # محاولات غلط قبل القفل
-LOGIN_LOCK_SECONDS = 10 * 60     # مدة القفل
-LOGIN_FAIL_WINDOW = 30 * 60      # المحاولات الغلط القديمة أكتر من كده بتتنسي
-RESET_TTL = 60 * 60              # رابط نسيت كلمة السر صالح ساعة
-VERIFY_TTL = 48 * 60 * 60        # رابط تأكيد الإيميل صالح يومين
+LOGIN_MAX_FAILS = 5
+LOGIN_LOCK_SECONDS = 10 * 60
+LOGIN_FAIL_WINDOW = 30 * 60
+RESET_TTL = 60 * 60
+VERIFY_TTL = 48 * 60 * 60
 
 
 def mail_debug():
@@ -16426,7 +15932,6 @@ def mail_debug():
 
 
 def mail_enabled():
-    """لو الإيميل مش متظبط، التأكيد ونسيت كلمة السر بيتقفلوا والتسجيل بيشتغل زي الأول."""
     return _smtp_ready() or mail_debug()
 
 
@@ -16439,7 +15944,6 @@ def deliver_mail(to, subject, body):
     return False
 
 
-# ---------- قفل محاولات الدخول الغلط (محفوظ في الداتابيز، فمينفعش يتخطّى بجلسة جديدة) ----------
 
 def login_key(identifier):
     ident = (identifier or "").strip().lower()
@@ -16481,7 +15985,6 @@ def lock_message(seconds):
     return f"Too many failed attempts. Try again in {minutes} minute{'s' if minutes != 1 else ''}."
 
 
-# ---------- روابط الإيميل (تأكيد + إعادة تعيين) ----------
 
 def _token_hash(raw):
     return hashlib.sha256(str(raw).encode("utf-8")).hexdigest()
@@ -16508,7 +16011,6 @@ def recent_tokens(user_id, kind, seconds):
 
 
 def needs_verification(user):
-    """الأدمن وحسابات جوجل (جوجل أكد الإيميل) مش محتاجين تأكيد."""
     if not mail_enabled() or user["role"] == "admin":
         return False
     if str(user["password_hash"]).startswith(GOOGLE_ONLY_PREFIX):
@@ -16537,7 +16039,6 @@ def resend_verification(email):
 
 
 def request_password_reset(email):
-    """بيبعت الرابط لو الإيميل متسجل. الرد للمستخدم دايماً واحد عشان محدش يعرف مين مسجل."""
     user = one("SELECT * FROM users WHERE email=?", ((email or "").strip().lower(),))
     if not user or user["role"] == "admin" or recent_tokens(user["id"], "reset", 3600) >= 3:
         return
@@ -16609,7 +16110,6 @@ def reset_password_screen(raw):
 
 
 def handle_email_links():
-    """لو الصفحة اتفتحت من رابط إيميل. بترجع True لو رسمت شاشة وmain لازم يقف."""
     params = st.query_params
     if params.get("reset"):
         reset_password_screen(str(params.get("reset")))
@@ -16633,7 +16133,6 @@ def cleanup_tokens():
 
 
 def admin_account_security(user_row):
-    """جوه صفحة Users: حالة تأكيد الإيميل وفتح قفل الدخول."""
     info = one("SELECT email, phone, email_verified FROM users WHERE id=?", (user_row["id"],))
     if not info:
         return
@@ -16657,9 +16156,6 @@ def admin_account_security(user_row):
             st.rerun()
 
 
-# =====================================================
-# صلاحيات الأدمن (Staff): كل واحد بكود خاص وصلاحيات محدودة
-# =====================================================
 
 PERM_LABELS = {
     "requests": "Requests and payments",
@@ -16674,7 +16170,7 @@ PAGE_PERMS = {
     "Course Tools": "content", "Announcements": "content",
     "Doctors": "people", "Students": "people", "Users": "people",
     "Reports": "reports", "Activity": "reports", "Backup": "system",
-    "Staff": "super",     # الأدمن الرئيسي بس
+    "Staff": "super",
 }
 
 
@@ -16683,7 +16179,6 @@ def staff_perm_list(raw):
 
 
 def page_allowed(user, page):
-    """perms=None معناها أدمن رئيسي (كل الصلاحيات). الصفحات اللي مش في القايمة (Dashboard...) مفتوحة للكل."""
     if not user or user.get("role") != "admin":
         return True
     need = PAGE_PERMS.get(page)
@@ -16717,11 +16212,10 @@ def code_in_use(code):
         or any(verify_password(code, r["code_hash"]) for _, r in _q("SELECT code_hash FROM admin_staff").iterrows())
 
 
-ADMIN_IDLE_MINUTES = int(os.environ.get("GCODE_ADMIN_IDLE_MIN", "45") or 0)   # 0 = من غير تسجيل خروج تلقائي
+ADMIN_IDLE_MINUTES = int(os.environ.get("GCODE_ADMIN_IDLE_MIN", "45") or 0)
 
 
 def enforce_admin_idle():
-    """جلسة الأدمن بتتقفل لو مفيش نشاط المدة دي (الافتراضي 45 دقيقة)، عشان لو سبت الجهاز مفتوح."""
     u = current_user()
     now = time.time()
     if not u:
@@ -16738,7 +16232,6 @@ def enforce_admin_idle():
 
 
 def refresh_staff_session():
-    """لو الأدمن الرئيسي عطّل الموظف أو غيّر صلاحياته، بيتطبق على طول من غير ما ينتظر يعمل خروج."""
     u = current_user()
     if not u or not u.get("staff_id"):
         return
@@ -16751,7 +16244,6 @@ def refresh_staff_session():
 
 
 def admin_login(code):
-    """دخول الأدمن الرئيسي بكود المنصة، أو الموظف بكوده الخاص. القفل بعد 5 محاولات غلط محفوظ في الداتابيز."""
     if not ADMIN_CODE:
         return "unset"
     if login_lock_remaining("__admin__"):
@@ -16872,11 +16364,8 @@ def admin_staff_screen():
                         st.rerun()
 
 
-# =====================================================
-# قائمة انتظار التدريبات الأوف لاين
-# =====================================================
 
-WAITLIST_HOLD_SECONDS = 24 * 3600     # الطالب اللي وصله إشعار عنده 24 ساعة يطلب المقعد
+WAITLIST_HOLD_SECONDS = 24 * 3600
 
 
 def waitlist_position(course_id, student_id):
@@ -16903,7 +16392,6 @@ def waitlist_ui(course, student, mine):
 
 
 def process_waitlists():
-    """لما مقعد يتفضى، أول واحد في الانتظار بيوصله إشعار وعنده 24 ساعة. بعدها المقعد بيروح للي بعده."""
     now = time.time()
     with closing(connect()) as conn:
         conn.execute("DELETE FROM waitlist WHERE notified=1 AND notified_at < ?", (now - WAITLIST_HOLD_SECONDS,))
@@ -16928,9 +16416,6 @@ def process_waitlists():
                               "before it goes to the next student.", int(c["id"]))
 
 
-# =====================================================
-# ملف التقويم (.ics)
-# =====================================================
 
 def _ics_text(value):
     return (str(value or "").replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,")
@@ -16938,7 +16423,6 @@ def _ics_text(value):
 
 
 def _ics_fold(line):
-    """السطر في ics لازم ما يزيدش عن 75 بايت، فبنقسمه (مع احترام الحروف العربي)."""
     out, cur, size = [], "", 0
     for ch in line:
         n = len(ch.encode("utf-8"))
@@ -16953,7 +16437,6 @@ def _ics_fold(line):
 
 
 def parse_when(text):
-    """'2026-12-01 18:00' -> (date, (18,0)) ، و'15 March 2026' -> (date, None). غير كده None."""
     t = str(text or "")
     m = re.search(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?", t)
     if m:
@@ -16967,7 +16450,6 @@ def parse_when(text):
 
 
 def course_events(course, minutes=120):
-    """مواعيد تدريب أوف لاين من جدوله، ولو مفيش جدول بنستخدم تاريخ البداية."""
     cid, title = int(course["id"]), str(course["title"])
     place = str(course["location"] or "")
     link = str(course["map_url"] or "") if "map_url" in course.keys() else ""
@@ -17033,9 +16515,6 @@ def _wrap_student_requests(orig):
     return student_requests_screen
 
 
-# =====================================================
-# إعلان جماعي
-# =====================================================
 
 def audience_user_ids(kind, ref, doctor_id=None):
     if kind == "playlist":
@@ -17120,21 +16599,16 @@ def announcements_screen():
         st.dataframe(view, use_container_width=True, hide_index=True)
 
 
-# =====================================================
-# التقسيط (دفعتين) + إلغاء واسترجاع
-# =====================================================
 
-REFUND_POLICY = [(7, 100), (14, 50)]   # (عدد الأيام من القبول، نسبة الاسترجاع المقترحة %)
-REFUND_MAX_WATCH = 0.2                 # لو الطالب شاف أكتر من 20% من البلاي ليست، المقترح صفر
+REFUND_POLICY = [(7, 100), (14, 50)]
+REFUND_MAX_WATCH = 0.2
 
-# اللي اتحصّل فعلاً من الطلب (بعد التقسيط والاسترجاع الجزئي)
 COLLECTED_SQL = """(CASE WHEN e.plan = 'split'
         THEN COALESCE(e.first_amount, 0) + CASE WHEN e.second_status = 'Paid' THEN COALESCE(e.second_amount, 0) ELSE 0 END
         ELSE COALESCE(e.paid_price, c.price, 0) END - COALESCE(e.refunded_amount, 0))"""
 
 
 def installment_info(course_id, student_id):
-    """بيانات خطة الدفع للطلب ده، أو None لو التدريب مفيهوش تقسيط."""
     row = one("""SELECT e.plan, e.paid_price, e.receipt_path, c.price, c.installments, c.first_percent, c.second_days
                  FROM enrollments e JOIN courses c ON c.id = e.course_id
                  WHERE e.course_id=? AND e.student_id=?""", (int(course_id), int(student_id)))
@@ -17148,7 +16622,6 @@ def installment_info(course_id, student_id):
 
 
 def freeze_enrollment(enrollment_id):
-    """عند القبول: بنسجّل تاريخ القبول، ولو الدفع بالتقسيط بنثبّت المبلغين وميعاد الدفعة التانية."""
     e = one("""SELECT e.id, e.plan, e.paid_price, e.first_amount, c.price, c.first_percent, c.second_days
                FROM enrollments e JOIN courses c ON c.id = e.course_id WHERE e.id=?""", (int(enrollment_id),))
     if not e:
@@ -17164,7 +16637,6 @@ def freeze_enrollment(enrollment_id):
 
 
 def installment_reminders():
-    """تذكير الطالب قبل ميعاد الدفعة التانية بـ3 أيام وفي اليوم نفسه، وتنبيه الأدمن مرة لما تتأخر."""
     rows = _q("""SELECT e.id, e.second_due, e.second_amount, s.user_id AS uid, s.name AS sname, c.title
                  FROM enrollments e JOIN students s ON s.id = e.student_id JOIN courses c ON c.id = e.course_id
                  WHERE e.plan='split' AND e.status='Accepted' AND e.second_status='Unpaid'""")
@@ -17190,7 +16662,6 @@ def installment_reminders():
                 _ns["notify"](uid, f"{r['sname']} has an overdue installment ({amount}) for \u201c{r['title']}\u201d.")
 
 
-# ---------- استرجاع ----------
 
 def collected_amount(enrollment_id):
     row = one(f"""SELECT {COLLECTED_SQL} AS v FROM enrollments e JOIN courses c ON c.id = e.course_id
@@ -17199,7 +16670,6 @@ def collected_amount(enrollment_id):
 
 
 def suggest_refund(enrollment_id):
-    """اقتراح المبلغ حسب مدة القبول والمشاهدة. القرار النهائي للأدمن."""
     e = one("""SELECT e.accepted_at, e.course_id, e.student_id, c.mode FROM enrollments e
                JOIN courses c ON c.id = e.course_id WHERE e.id=?""", (int(enrollment_id),))
     collected = collected_amount(enrollment_id)
@@ -17275,7 +16745,7 @@ def decide_refund(refund_id, approve, amount=0.0, note="", to_wallet=False):
         if r["uid"]:
             _ns["notify"](int(r["uid"]), f"Your cancellation for \u201c{r['title']}\u201d was approved. "
                                          f"Refund: {amount:,.0f} EGP." + (f" Note: {note.strip()}" if note.strip() else ""))
-        process_waitlists()       # المقعد اتفضى
+        process_waitlists()
         return True, f"Refund of {amount:,.0f} EGP recorded" + (" and added to the student's wallet." if to_wallet and amount > 0 else ".")
     write("UPDATE refund_requests SET status='Rejected', admin_note=?, decided_at=? WHERE id=?",
           (note.strip(), now, int(refund_id)))
@@ -17340,11 +16810,8 @@ def admin_refunds_screen():
             st.download_button("Export CSV", view.to_csv(index=False).encode("utf-8-sig"), "refunds.csv", "text/csv")
 
 
-# ---------- شاشات الأدمن للتقسيط ----------
 
-# ---------- مساعد الأدمن ----------
 _ADMIN_TASKS = [
-    # (الصفحة، مستعجل؟، إنجليزي، عربي، استعلام العدد)
     ("Wallet", True, "Wallet top-ups waiting for approval", "طلبات شحن محفظة مستنية موافقة",
      "SELECT COUNT(*) AS c FROM wallet_tx WHERE kind='topup' AND status='Pending'"),
     ("Installments", True, "Second-payment receipts to review", "إيصالات قسط تاني مستنية مراجعة",
@@ -17361,7 +16828,6 @@ _ADMIN_TASKS = [
 
 
 def _admin_todo(user):
-    """المهام المفتوحة اللي الأدمن ده عنده صلاحية عليها. بيرجّع (المهام، اللي معرفناش نفحصه)."""
     tasks, failed = [], []
     for page, urgent, en, ar, sql in _ADMIN_TASKS:
         if not page_allowed(user, page):
@@ -17377,7 +16843,6 @@ def _admin_todo(user):
 
 
 def _read_receipt(path):
-    """قراءة مساعدة للإيصال بالذكاء الاصطناعي. مش إثبات إن الفلوس وصلت."""
     mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}.get(path.suffix.lower().lstrip("."))
     if not mime:
         return _qt("I can only read image receipts.", "بقرا الإيصالات الصور بس.")
@@ -17392,7 +16857,6 @@ def _read_receipt(path):
 
 
 def _admin_topup_approvals():
-    """المساعد بيعرض طلب شحن واحد ويسأل الأدمن، ومبينفذش غير لما يدوس."""
     rows = read("""SELECT w.*, s.name AS sname, s.email AS semail FROM wallet_tx w JOIN students s ON s.id = w.student_id
                    WHERE w.kind='topup' AND w.status='Pending' ORDER BY w.id LIMIT 100""")
     skipped = st.session_state.setdefault("adm_ai_skip", set())
@@ -17441,9 +16905,7 @@ def _admin_topup_approvals():
             st.rerun()
 
 
-# ----- باقي الموافقات: اشتراك / قسط تاني / استرجاع -----
 def _adm_next(kind, sql):
-    """أول طلب مستني من النوع ده (غير اللي الأدمن أجّله)، وعدد المستنيين."""
     skipped = st.session_state.setdefault("adm_ai_skip_" + kind, set())
     rows = [r for _, r in read(sql).iterrows() if int(r["id"]) not in skipped]
     if not rows:
@@ -17473,7 +16935,6 @@ def _adm_receipt(kind, rid, name):
 
 
 def _adm_buttons(kind, rid, yes_label, disabled=False):
-    """بيرجّع True للموافقة، False للرفض، None لو لسه."""
     b1, b2, b3 = st.columns(3)
     if b1.button(yes_label, key=f"adm_{kind}_ok_{rid}", type="primary", disabled=disabled, use_container_width=True):
         return True
@@ -17731,7 +17192,6 @@ def admin_installments_screen():
                          use_container_width=True, hide_index=True)
 
 
-# ---------- شاشة الطالب: الدفعة التانية + الإلغاء ----------
 
 def student_installments_ui(student):
     rows = _q("""SELECT e.id, e.second_amount, e.second_due, e.second_status, c.title
@@ -17842,12 +17302,8 @@ def _plans_tab(pool):
     st.caption(f"Example at {price_label(price)}: {price_label(first)} first, {price_label(price - first)} later.")
 
 
-# =====================================================
-# التركيب
-# =====================================================
 
 def _install_profiler(ns):
-    """GCODE_PROFILE=1: بيعرض تحت الصفحة وقت التشغيل وعدد استعلامات الداتابيز وأبطأهم."""
     prof = {"calls": 0, "ms": 0.0, "slow": []}
 
     def timed(name, fn):
@@ -17869,7 +17325,6 @@ def _install_profiler(ns):
 
 
 def install_extras(ns):
-    """بيربط كل الملحقات بـ main.py. استدعيه قبل main()."""
     _ns.clear()
     _ns.update(ns)
     prof = _install_profiler(ns) if os.environ.get("GCODE_PROFILE") == "1" else None
@@ -17878,13 +17333,11 @@ def install_extras(ns):
 
     _boot_extras(_BOOT_STAMP)
 
-    # نحتفظ بالنسخ الأصلية قبل التغليف
     ns["_orig_list_trainings"] = ns["list_trainings"]
     ns["_orig_offline_card"] = ns["offline_card"]
     _ns["_orig_list_trainings"] = ns["_orig_list_trainings"]
     _ns["_orig_offline_card"] = ns["_orig_offline_card"]
 
-    # دوال بتتنادى بالاسم من جوه main.py، فاستبدالها كفاية
     ns["list_trainings"] = _wrap_list_trainings(ns["list_trainings"])
     ns["request_enrollment"] = _wrap_request_enrollment(ns["request_enrollment"])
     ns["apply_coupon"] = _wrap_apply_coupon(ns["apply_coupon"])
@@ -17895,10 +17348,8 @@ def install_extras(ns):
     ns["progress_header"] = _wrap_progress_header(ns["progress_header"])
     ns["play_video"] = _wrap_play_video(ns["play_video"])
     ns["offline_card"] = _wrap_offline_card(ns["offline_card"])
-    # الدوال دي بتتنادى بالاسم من جوه main.py، فبنحدّث ns وبعدين نحدّث _ns عشان نندهها من هنا
     _ns.update({k: ns[k] for k in ("list_trainings", "notify", "offline_card")})
 
-    # صفحات: القواميس دي ماسكة النسخ القديمة، فبنحدّثها هي كمان
     training_page = _wrap_training_page(ns["training_page"])
     ns["training_page"] = training_page
     ns["DETAIL_SCREENS"]["Training"] = training_page
@@ -17924,7 +17375,6 @@ def install_extras(ns):
     ns["SCREENS"]["admin"]["Course Tools"] = tools_screen
     ns["SCREENS"]["admin"]["Reports"] = reports_screen
 
-    # القوايم
     groups = ns["MENU_GROUPS"]
     _add_item(groups["student"], "Main", "Honor Board")
     _add_item(groups["doctor"], "Main", "Course Tools")
@@ -17944,7 +17394,6 @@ def install_extras(ns):
                             "Staff": "admin_panel_settings", "Refunds": "undo",
                             "Installments": "calendar_month", "AI Assistant": "smart_toy"})
 
-    # main: بنضيف التذكيرات قبل ما التطبيق يشتغل
     orig_main = ns["main"]
 
     def main():
@@ -17952,7 +17401,7 @@ def install_extras(ns):
         if prof is not None:
             prof.update(calls=0, ms=0.0, slow=[])
         state = _runtime_state()
-        if time.time() - state["housekeeping"] > 600:       # تنضيف كل 10 دقايق مش كل ضغطة
+        if time.time() - state["housekeeping"] > 600:
             state["housekeeping"] = time.time()
             cleanup_stream_links()
             cleanup_tokens()
@@ -17989,12 +17438,9 @@ def _add_item(groups, group_name, item):
 install_extras(globals())
 
 
-# =====================================================
-# تحديث الأدمن: منيو مختصرة + داشبورد جديدة + بيانات للمساعد
-# =====================================================
 import altair as alt
 
-_HUBS = {   # الصفحة الجديدة: [(الصفحة القديمة، اسم التاب)]
+_HUBS = {
     "Requests": [("Requests", "Enrollments"), ("Payments", "Receipts"), ("Wallet", "Wallet"),
                  ("Installments", "Installments"), ("Refunds", "Refunds")],
     "Trainings": [("Trainings", "Trainings"), ("Tracks", "Tracks"), ("Course Tools", "Course Tools")],
@@ -18026,7 +17472,7 @@ def _make_hub(name):
         if st.session_state.get(key) not in tabs:
             st.session_state[key] = next(iter(tabs))
         choice = st.radio(name, list(tabs), key=key, horizontal=True, label_visibility="collapsed")
-        _OLD_SCREENS[tabs[choice]]()     # بنعرض التاب المختار بس
+        _OLD_SCREENS[tabs[choice]]()
     return screen
 
 
@@ -18040,7 +17486,6 @@ NAV_ICONS.update({"Marketing": "campaign", "People": "groups", "Settings": "buil
 
 
 def _redirect_old_admin_page():
-    """أي زرار قديم بيفتح صفحة اتضمت بيتحوّل للتاب بتاعها."""
     user = current_user()
     page = st.session_state.get("page")
     if not user or user.get("role") != "admin":
@@ -18071,7 +17516,6 @@ def _todo_en(user):
     return out, []
 
 
-# ---------- الداشبورد ----------
 _COLORS = ["#8B5CF6", "#22C55E", "#F59E0B", "#EF4444", "#38BDF8"]
 
 
@@ -18090,7 +17534,6 @@ def admin_dashboard():
     page_header("Dashboard", f"Welcome, {user['name']}")
     n = lambda sql: one(sql)["c"] or 0
 
-    # 1) المطلوب: سطر لكل مهمة، المستعجل الأول
     tasks = sorted(_todo_en(user)[0], key=lambda t: not t[1])
     with st.container(border=True):
         st.markdown("**Needs your action**")
@@ -18101,7 +17544,6 @@ def admin_dashboard():
             c1.markdown(f"{':red[●]' if urgent else ':orange[●]'} **{count}**  {label}")
             c2.button("Open", key=f"todo_{i}", on_click=_cb_page, args=(page,), use_container_width=True)
 
-    # 2) اختصارات (حسب الصلاحيات)
     actions = [(label, page, icon) for label, page, icon in (
         ("Add training", "Trainings", ":material/add:"),
         ("Add doctor", "Doctors", ":material/person_add:"),
@@ -18112,7 +17554,6 @@ def admin_dashboard():
         for col, (label, page, icon) in zip(st.columns(len(actions)), actions):
             col.button(label, key=f"qa_{page}", icon=icon, on_click=_cb_page, args=(page,), use_container_width=True)
 
-    # 3) أربع أرقام
     week = (date.today() - timedelta(days=6)).isoformat()
     revenue = int(n(f"""SELECT COALESCE(SUM({COLLECTED_SQL}),0) c FROM enrollments e
         JOIN courses c ON c.id=e.course_id WHERE e.status IN ('Accepted','Refunded')"""))
@@ -18125,7 +17566,6 @@ def admin_dashboard():
         with col:
             metric_card(label, value)
 
-    # 4) الرسومات: واحدة في المرة
     ink = "#4B5563" if st.session_state.get("theme", "dark") == "light" else "#C9C4DA"
 
     def show(chart, df):
@@ -18184,7 +17624,6 @@ def admin_dashboard():
 SCREENS["admin"]["Dashboard"] = admin_dashboard
 
 
-# ---------- المساعد: قراءة بيانات المنصة (قراءة فقط) ----------
 _AI_TABLES = {"users": "Users", "students": "Students", "doctors": "Doctors", "courses": "Trainings",
               "tracks": "Tracks", "enrollments": "Requests", "wallet_tx": "Wallet",
               "refund_requests": "Refunds", "coupons": "Coupons", "ratings": "Reports",
@@ -18226,7 +17665,6 @@ def _assistant_stream(system, messages):
     return _orig_assistant_stream(system, messages)
 
 
-# ---------- Inbox: كل المستني موافقة في مكان واحد ----------
 def admin_inbox_screen():
     user = current_user()
     page_header("Inbox", "Everything waiting for your approval.")
@@ -18249,7 +17687,6 @@ def admin_inbox_screen():
         {"Wallet": _admin_topup_approvals, "Installments": _adm_installment, "Refunds": _adm_refund}[kind]()
 
 
-# ---------- Student File الموحد ----------
 def _student_table(title, sql, sid):
     section_title(title)
     df = read(sql, (sid,))
@@ -18260,7 +17697,6 @@ def _student_table(title, sql, sid):
 
 
 def _sf_bars(items):
-    """items = [(label, percent)] → أعمدة أفقية."""
     md("<div class='sf-bars'>" + "".join(
         f"<div class='sf-bar'><span>{esc(label)}</span><i><b style='width:{max(0, min(int(v), 100))}%'></b></i><em>{int(v)}%</em></div>"
         for label, v in items) + "</div>")
@@ -18272,7 +17708,6 @@ def _sf_cards(items):
 
 
 def _sf_answer(q, value):
-    """بيحوّل كود الإجابة (a / b / p1...) لنص السؤال المفهوم."""
     tx = lambda d: _qt(d.get("en", ""), d.get("ar", ""))
     opts = {o["id"]: o for o in q.get("options", [])}
     pick = lambda i: tx(opts[i]) if i in opts else str(i)
@@ -18403,7 +17838,6 @@ _HUBS["Requests"].insert(0, ("Inbox", "Inbox"))
 _HUBS["People"].insert(0, ("StudentFile", "Student File"))
 
 
-# ---------- عداد الشريط الجانبي: رقم من غير خلفية ----------
 _BADGE_CSS = """<style>
 html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class] .nv-bd,
 html body section[data-testid="stSidebar"] [class*="st-key-navrow_"][class] .nv-bd.soft {
@@ -18421,9 +17855,8 @@ def _sidebar_bottom_css(light):
     return head + rules + tag + tail if tag else _BADGE_CSS
 
 
-# ---------- الأدمن يفضل داخل وفي نفس الصفحة بعد الريفريش ----------
 _ADM_COOKIE = "gcode_admin"
-_ADM_TTL = (ADMIN_IDLE_MINUTES or 720) * 60     # نفس مهلة الخمول
+_ADM_TTL = (ADMIN_IDLE_MINUTES or 720) * 60
 
 
 @st.cache_resource(show_spinner=False)
@@ -18455,7 +17888,7 @@ def _adm_restore():
         return
     session_user = _session_user(user)
     session_user["perms"] = None
-    if row["staff_id"]:       # موظف: بنرجّعه بصلاحياته هو بس
+    if row["staff_id"]:
         staff = one("SELECT * FROM admin_staff WHERE id=? AND active=1", (row["staff_id"],))
         if not staff:
             return
@@ -18509,7 +17942,6 @@ def main():
     _adm_save()
 
 
-# ---------- الموبايل: المنيو بتستخبى وتفتح بزرار ----------
 _MOBILE_JS = r"""
 (function () {
   var st = document.createElement('style');
@@ -18556,7 +17988,6 @@ def main():
     _mobile_support()
 
 
-# ---------- مساعد الطالب: يعرف الدكاترة والبلاي ليستات وحسابه هو ----------
 def _student_data_for_ai(user):
     def block(title, sql, params=()):
         df = read(sql, params)
@@ -18602,7 +18033,6 @@ def _assistant_stream(system, messages):
     return _prev_stream(system, messages)
 
 
-# ---------- البانرات: الصورة كاملة من غير قص ----------
 _orig_image_button = image_button
 
 
@@ -18615,17 +18045,15 @@ def image_button(key, label, rel, height=180, help=None, badge=None, fit="cover"
                 from PIL import Image, ImageOps
                 with Image.open(path) as img:
                     w, h = ImageOps.exif_transpose(img).size
-                # المكان بياخد شكل الصورة: مليان على الآخر من غير قص ولا أسود
                 safe = re.sub(r"[^a-zA-Z0-9_]", "_", str(key))
                 md(f"<style>html body .stApp .st-key-{safe} button[kind][kind] {{ height: auto !important; "
                    f"min-height: 0 !important; aspect-ratio: {w} / {h} !important; }}</style>")
             except Exception:
-                pass    # لو الصورة مش مقروءة بنسيب المقاس العادي
+                pass
     return _orig_image_button(key, label, rel, height=height, help=help, badge=badge, fit=fit,
                               on_click=on_click, args=args)
 
 
-# ---------- غلاف البلاي ليست: الصورة كاملة والاسم تحتها ----------
 _orig_cover_banner = cover_banner
 
 
